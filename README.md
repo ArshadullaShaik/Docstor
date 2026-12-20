@@ -8,7 +8,7 @@ Create, import, edit and share documents with three demo accounts. Use sample da
 | Maya | maya@example.com | Maya-demo-42 |
 | Sam | sam@example.com | Sam-demo-42 |
 
-Sign out on the document list or use separate fresh tabs for each account. Each tab keeps a bearer token in sessionStorage. MongoDB stores the token digest and an eight-hour expiration. Signing out revokes the token. The fixed demo passwords can be overridden using ALEX_PASSWORD, MAYA_PASSWORD and SAM_PASSWORD in .env. There is no registration, password recovery or production identity provider.
+Sign out under Acme Workspace or use separate fresh tabs for each account. Each tab keeps a bearer token in sessionStorage. MongoDB stores the token digest and an eight-hour expiration. Signing out revokes the token. The fixed demo passwords can be overridden using ALEX_PASSWORD, MAYA_PASSWORD and SAM_PASSWORD in .env. There is no registration, password recovery or production identity provider.
 
 ## Run locally
 
@@ -41,7 +41,7 @@ Open http://127.0.0.1:3000. The server seeds three users on startup. For a dedic
 
 ## Import a document
 
-Select **Import file**. The filename without its extension becomes the title (maximum 150 characters). The editor opens automatically. After refreshing, click the title to reopen it.
+Select the upload icon next to **New Document**. The filename without its extension becomes the title (maximum 150 characters). The editor opens automatically. After refreshing, click the title to reopen it.
 
 | Format | Limit | Imported content |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version 
 ## Review sharing
 
 1. As Alex, open a document and select **Share**. Set Maya to **Editor** and Sam to **Viewer**. Each selection saves immediately.
-2. Select **Done**, then **All documents**. Sign out, sign in as Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
+2. Select **Done**, then **Acme Workspace**. Sign out, sign in as Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
 3. Sign out and sign in as Sam. The same document opens read-only. Only Alex can manage access.
 4. As Alex, choose **Remove access** for Maya. Her next list refresh hides the document. Any new read or save is denied, even from an already open editor. Previously loaded text remains visible until closed.
 
@@ -67,4 +67,10 @@ Sharing uses the embedded collaborators array. Owner checks apply to every shari
 
 ## Export to Word
 
-Select **Export .docx** in the editor. Anyone with the document open, including a viewer, can download their current local copy. Export includes unsaved edits and preserves headings, emphasis, lists and paragraph breaks. The title becomes the file name. Importing that file back into Docstor extracts text only.
+Select **Export .docx** in the editor’s three-dot menu. Anyone with the document open, including a viewer, can download their current local copy. Export includes unsaved edits and preserves headings, emphasis, lists and paragraph breaks. The title becomes the file name. Importing that file back into Docstor extracts text only.
+
+## Workspace
+
+Alex opens the editable Q4 Product Roadmap example. The initial selection and Alex label illustrate the supplied design. They do not indicate live presence. The initials in the header represent workspace members. Owners and editors can add, reply to and resolve document comments. Press Enter to send a reply. Changes from other users appear on reopen.
+
+Use the three-dot menu for headings, lists, tables and export. The search shortcut is Ctrl+K or Command+K. Favorites and trash stay local to the account on this browser. Page icons and covers are browser preferences. Trash hides a page without deleting it from MongoDB. Word export flattens table rows to text.

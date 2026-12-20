@@ -33,7 +33,7 @@ export function Sharing({ id, userId, users }: { id: string, userId: string, use
   }
 
   return <>
-    <button className="cursor-pointer rounded-md bg-indigo-700 px-4 py-2 text-white"
+    <button className="cursor-pointer rounded-md bg-[#37352f] px-4 py-2 text-white"
       onClick={() => { dialog.current?.showModal(); void update() }}>Share</button>
     <dialog ref={dialog} aria-labelledby="sharing-title" onCancel={e => { if (busy) e.preventDefault() }}
       className="m-auto w-[min(28rem,92vw)] rounded-2xl p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/40">
@@ -56,7 +56,7 @@ export function Sharing({ id, userId, users }: { id: string, userId: string, use
       <div className="mt-4 flex items-center justify-between gap-3">
         <span role="status">{busy ? 'Updating…' : message}</span>
         <button disabled={busy} onClick={() => dialog.current?.close()}
-          className="cursor-pointer rounded-lg bg-indigo-700 px-5 py-2 text-white">Done</button>
+          className="cursor-pointer rounded-lg bg-[#37352f] px-5 py-2 text-white">Done</button>
       </div>
     </dialog>
   </>

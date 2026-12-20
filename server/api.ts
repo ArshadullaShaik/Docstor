@@ -35,12 +35,38 @@ api.get('/documents', async (_, res) => {
 
 api.get('/documents/:id', async (req, res) => {
   const doc = await Document.findOne({ _id: req.params.id, ...visibleTo(res.locals.userId) })
-    .select('title content version ownerId collaborators').lean()
+    .select('title content version ownerId collaborators comments').lean()
   if (!doc) return res.status(404).json({ error: 'Document unavailable.' })
   const user = res.locals.userId
   const role = doc.ownerId.equals(user) ? 'owner' : doc.collaborators.find(c => c.userId.equals(user))?.role
-  res.json({ _id: doc._id, title: doc.title, content: doc.content, version: doc.version, role })
+  res.json({ comments: doc.comments, _id: doc._id, title: doc.title, content: doc.content, version: doc.version, role })
 })
+
+const comment = z.strictObject({
+  thread: z.string().regex(objectId).optional(),
+  text: z.string().trim().min(1).max(2000).optional(),
+  resolved: z.boolean().optional()
+})
+
+api.post('/documents/:id/comments', async (req, res) => {
+  const parsed = comment.safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: 'Invalid comment.' })
+  const { thread, text, resolved } = parsed.data
+  if (!text && !(thread && resolved !== undefined)) return res.status(400).json({ error: 'Enter a comment.' })
+  const userId = res.locals.userId
+  const author = (await User.findById(userId).orFail()).name
+  const doc = await Document.findOneAndUpdate({
+    _id: req.params.id, ...writableBy(userId), ...(thread && { 'comments._id': thread })
+  }, !thread ? { $push: { comments: { text, author } } }
+    : text ? { $push: { 'comments.$.replies': { text, author } } }
+    : { $set: { 'comments.$.resolved': resolved } }, { returnDocument: 'after' }).select('comments')
+  if (!doc) return res.status(403).json({ error: 'Cannot update this thread.' })
+  res.json(doc.comments)
+})
+
+function writableBy(userId: string) {
+  return { $or: [{ ownerId: userId }, { collaborators: { $elemMatch: { userId, role: 'editor' } } }] }
+}
 
 const share = z.strictObject({
   userId: z.string().regex(objectId).toLowerCase(),
@@ -129,10 +155,7 @@ api.patch('/documents/:id', async (req, res) => {
     }
   }
   const userId = res.locals.userId
-  const writable = {
-    _id: req.params.id,
-    $or: [{ ownerId: userId }, { collaborators: { $elemMatch: { userId, role: 'editor' } } }]
-  }
+  const writable = { _id: req.params.id, ...writableBy(userId) }
   const saved = await Document.updateOne({ ...writable, version },
     { $set: changes, $inc: { version: 1 } })
   if (saved.matchedCount) return res.json({ version: version + 1 })

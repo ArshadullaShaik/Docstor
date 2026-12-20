@@ -10,6 +10,11 @@ const documentSchema = new Schema({
   ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
   content: { type: Schema.Types.Mixed, default: () => ({ type: 'doc', content: [{ type: 'paragraph' }] }) },
   version: { type: Number, default: 1 },
+  comments: [{
+    author: String, text: String, createdAt: { type: Date, default: Date.now },
+    resolved: { type: Boolean, default: false },
+    replies: [{ author: String, text: String }]
+  }],
   collaborators: [{
     _id: false,
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },

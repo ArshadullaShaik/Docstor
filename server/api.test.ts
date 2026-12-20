@@ -162,6 +162,18 @@ test('only the selected owner sees a new document and cannot assign it to anothe
       assert.deepEqual(saved.content.content.map((p: { content: { text: string }[] }) => p.content[0].text), expected.split('\n'))
     }
   })
+  await t.test('comments support replies and resolution', async () => {
+    const { id } = await (await docs(alex._id, { title: 'Plan' })).json()
+    const url = base + '/documents/' + id
+    const headers = { Authorization: bearer(alex._id), 'Content-Type': 'application/json' }
+    const { content, version } = await (await fetch(url, { headers })).json()
+    assert.equal((await fetch(url, { method: 'PATCH', headers, body: JSON.stringify({content,version}) })).status, 200)
+    const send = (body: object) => fetch(url + '/comments', { headers, method:'POST', body:JSON.stringify(body) })
+    const [entry] = await (await send({ text: 'Ready?' })).json()
+    const thread = entry._id
+    assert.equal((await (await send({ thread, text:'Yes' })).json())[0].replies[0].text, 'Yes')
+    assert.equal((await (await send({ thread, resolved:true })).json())[0].resolved, true)
+  })
   assert.equal((await fetch(base + '/logout', { method: 'POST', headers: { Authorization: bearer(alex._id) } })).status, 200)
   assert.equal((await docs(alex._id)).status, 401)
 

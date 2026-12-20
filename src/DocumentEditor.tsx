@@ -1,3 +1,5 @@
+import { Icon } from './Icon'
+import { Comments, type Thread } from './Comments'
 import { Sharing, type Person } from './Sharing'
 import { saveDelay } from './autosave'
 import { useEffect, useRef, useState } from 'react'
@@ -5,38 +7,38 @@ import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { extensions } from '../extensions'
 import { request } from './request'
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, comment }: { editor: Editor, comment: () => void }) {
   const actions = [
-    ['Bold', 'bold', () => editor.chain().focus().toggleBold().run()],
-    ['Italic', 'italic', () => editor.chain().focus().toggleItalic().run()],
-    ['Underline', 'underline', () => editor.chain().focus().toggleUnderline().run()],
-    ['Bullets', 'bulletList', () => editor.chain().focus().toggleBulletList().run()],
-    ['Numbered', 'orderedList', () => editor.chain().focus().toggleOrderedList().run()],
-    ['Undo', '', () => editor.chain().focus().undo().run()],
-    ['Redo', '', () => editor.chain().focus().redo().run()]
+    ['Bold','format_bold','bold', () => editor.chain().focus().toggleBold().run()],
+    ['Italic','format_italic','italic', () => editor.chain().focus().toggleItalic().run()],
+    ['Underline','format_underlined','underline', () => editor.chain().focus().toggleUnderline().run()],
+    ['Inline code','code','code', () => editor.chain().focus().toggleCode().run()],
+    ['Insert link','link','link', () => {
+      const href = prompt('Link URL',editor.getAttributes('link').href || 'https://')
+      if (href === '') editor.chain().focus().unsetLink().run()
+      else if (href && /^https?:\/\//i.test(href)) editor.chain().focus().setLink({href}).run()
+    }],
+    ['Add comment','add_comment','',comment]
   ] as const
-  return <div role="group" aria-label="Formatting" className="sticky top-0 z-10 flex flex-wrap gap-1 border-b border-slate-200 bg-white p-2 text-sm">
-    <select aria-label="Paragraph style" className="rounded px-2"
-      value={editor.getAttributes('heading').level ?? 0}
-      onChange={e => {
-        const level = Number(e.target.value) as 0 | 1 | 2 | 3
-        if (level) editor.chain().focus().setHeading({ level }).run()
-        else editor.chain().focus().setParagraph().run()
-      }}>
-      <option value="0">Normal text</option>
-      {[1, 2, 3].map(n => <option key={n} value={n}>Heading {n}</option>)}
-    </select>
-    {actions.map(([label, name, run]) => <button key={label} onMouseDown={e => e.preventDefault()}
-      aria-pressed={name ? editor.isActive(name) : undefined} onClick={run}
-      className="cursor-pointer rounded px-3 py-2 hover:bg-slate-100 aria-pressed:bg-indigo-100 aria-pressed:text-indigo-800">
-      {label}
-    </button>)}
+  return <div className="tools" role="toolbar" aria-label="Text formatting">
+    {actions.map(([label,icon,name,run]) => <button key={label} aria-label={label} title={label} onMouseDown={e => e.preventDefault()}
+      aria-pressed={name ? editor.isActive(name) : undefined} onClick={run}><Icon name={icon} size={17}/></button>)}
+    <label title="Text color"><Icon name="format_color_text" size={17}/><input aria-label="Text color" type="color" onChange={e => editor.chain().focus().setColor(e.target.value).run()}/></label>
   </div>
 }
 
-type Props = { id: string, userId: string, users: Person[], close: () => void }
+type Props = { id:string, userId:string, users:Person[], guard: React.RefObject<() => boolean>, toggle:()=>void, browse:(name:string)=>void, trash:()=>void, rename:(title:string)=>void }
 
-export default function DocumentEditor({ id, userId, users, close }: Props) {
+export default function DocumentEditor({ id,userId,users,guard,toggle,browse,trash,rename }: Props) {
+  const [comments,setComments] = useState<Thread[]>([])
+  const [drawer,setDrawer] = useState(innerWidth >= 1080)
+  const [composing,compose] = useState(false)
+  const [menu,setMenu] = useState(false)
+  const starKey = userId + ':star:' + id
+  const [star,setStar] = useState(!!localStorage.getItem(starKey))
+  const [cover,setCover] = useState(!!localStorage.getItem('cover:'+id))
+  const [symbol,setSymbol] = useState(localStorage.getItem('symbol:'+id))
+  function comment() { setDrawer(true); compose(true) }
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [role, setRole] = useState('viewer')
@@ -65,6 +67,7 @@ export default function DocumentEditor({ id, userId, users, close }: Props) {
     request('documents/' + id).then(doc => {
       if (!active) return
       editor.chain().setMeta('addToHistory', false).setContent(doc.content, { emitUpdate: false, errorOnInvalidContent: true }).run()
+      setComments(doc.comments || [])
       setRole(doc.role)
       editor.setEditable(doc.role !== 'viewer', false)
       baseline.current = { title: doc.title, doc: editor.state.doc }
@@ -99,11 +102,11 @@ export default function DocumentEditor({ id, userId, users, close }: Props) {
     if (!editor || !previous || pending.current || !edits || !title.trim()) return
     const doc = editor.state.doc
     const nextTitle = title.trim()
-    const rename = nextTitle !== previous.title
+    const renamed = nextTitle !== previous.title
     const rewrite = !doc.eq(previous.doc)
     setEdits(null)
     setError('')
-    if (!rename && !rewrite) return
+    if (!renamed && !rewrite) return
     pending.current = true
     setSaving(true)
     try {
@@ -112,10 +115,11 @@ export default function DocumentEditor({ id, userId, users, close }: Props) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           version,
-          title: rename ? nextTitle : undefined,
+          title: renamed ? nextTitle : undefined,
           content: rewrite ? doc.toJSON() : undefined
         })
       })
+      rename(nextTitle)
       setVersion(result.version)
       baseline.current = { title: nextTitle, doc }
     } catch (err) {
@@ -140,27 +144,84 @@ export default function DocumentEditor({ id, userId, users, close }: Props) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
-  return <main className="mx-auto max-w-4xl px-4 py-6">
-    <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-      <button className="cursor-pointer font-medium text-indigo-700" disabled={saving}
-        onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) close() }}>All documents</button>
-      <span role="status" className="ml-auto">{!version ? '' : readOnly ? 'View only' : saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
-      {!readOnly && <button className="cursor-pointer rounded-md bg-indigo-700 px-4 py-2 text-white disabled:opacity-50"
-        disabled={!dirty || saving || !title.trim()} onClick={save}>{error ? 'Retry' : 'Save'}</button>}
-      {version > 0 && <button disabled={exporting} onClick={download} className="rounded-md border border-slate-300 bg-white px-3 py-2">
-        {exporting ? 'Exporting…' : 'Export .docx'}
-      </button>}
-      {role === 'owner' && <Sharing id={id} userId={userId} users={users} />}
+  useEffect(() => {
+    guard.current = () => !saving && (!dirty || confirm('Discard unsaved changes?'))
+    return () => { guard.current = () => true }
+  }, [dirty, saving, guard])
+
+  const format = [
+    ['Heading 1', () => editor?.chain().focus().toggleHeading({level:1}).run()],
+    ['Heading 2', () => editor?.chain().focus().toggleHeading({level:2}).run()],
+    ['Heading 3', () => editor?.chain().focus().toggleHeading({level:3}).run()],
+    ['Bulleted list', () => editor?.chain().focus().toggleBulletList().run()],
+    ['Numbered list', () => editor?.chain().focus().toggleOrderedList().run()],
+    ['Checklist', () => editor?.chain().focus().toggleTaskList().run()],
+    ['Callout', () => editor?.chain().focus().toggleBlockquote().run()],
+    ['Insert table', () => editor?.chain().focus().insertTable({rows:3,cols:3}).run()],
+    ['Undo', () => editor?.chain().focus().undo().run()],
+    ['Redo', () => editor?.chain().focus().redo().run()]
+  ] as const
+  const status = readOnly ? 'View only' : saving ? 'Saving…' : error ? 'Retry' : dirty ? 'Save' : 'Saved'
+  return <>
+    <header>
+      <button aria-label="Toggle sidebar" onClick={toggle}><Icon name="dock_to_right"/></button>
+      <nav><button onClick={() => browse('Recent')}>Documents</button><span>/</span><strong className="truncate">{title}</strong></nav>
+      <div className="actions">
+        <button className="save" title={status} disabled={!dirty || saving || !title.trim()} onClick={save}><Icon name={dirty ? 'cloud_upload':'cloud_done'} size={16}/><span>{status}</span></button>
+        <div className="avatars" aria-label="Workspace members">{users.map(person => <span key={person._id} title={person.name} className="avatar">{person.name[0]}</span>)}</div>
+        <button className="comment-toggle" aria-label="Comments" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}><Icon name="chat_bubble_outline"/><b>{comments.filter(c => !c.resolved).length}</b></button>
+        {role === 'owner' && <Sharing id={id} userId={userId} users={users}/>}
+        <button title="Favorite document" aria-pressed={star} onClick={() => {
+          if (star) localStorage.removeItem(starKey)
+          else localStorage.setItem(starKey,'1')
+          setStar(!star)
+        }}><Icon name="star"/></button>
+        <button aria-label="More document options" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="more_horiz" size={21}/></button>
+      </div>
+      {menu && <><button className="dismiss" aria-label="Close menu" onClick={() => setMenu(false)}/>
+        <div className="popup" onClick={() => setMenu(false)}>
+          <button onClick={download} disabled={exporting || !version}>Export .docx</button>
+          <button onClick={() => browse('Import file')}>Import file</button>
+          {!readOnly && format.map(([name,action]) => <button key={name} onClick={action}>{name}</button>)}
+          <button onClick={trash}>Move to local trash</button>
+          <button onClick={() => browse('Workspace')}>Account</button>
+        </div></>}
+    </header>
+    <div className="body">
+      <main className="canvas"><article>
+        {(error || exportError) && <p role="alert">{error || exportError}</p>}
+        {version > 0 && editor && <>
+          {cover && <div className="cover"/>}
+          <div className="page-actions">
+            <button onClick={() => {
+              const next = prompt('Page icon (one symbol, blank to reset)',symbol ?? '')
+              if (next === null) return
+              const icon = Array.from(next)[0] || ''
+              setSymbol(icon); localStorage.setItem('symbol:'+id,icon)
+            }}><Icon name="mood" size={15}/>Add icon</button>
+            <button onClick={() => {
+              if (cover) localStorage.removeItem('cover:'+id)
+              else localStorage.setItem('cover:'+id,'1')
+              setCover(!cover)
+            }}><Icon name="image" size={15}/>{cover ? 'Remove' : 'Add'} cover</button>
+            {!readOnly && <button onClick={comment}><Icon name="add_comment" size={15}/>Add comment</button>}
+          </div>
+          <h1>{symbol || <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="text-on-surface shrink-0" aria-hidden="true">
+                <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
+                <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
+                <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path>
+                <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path>
+              </svg>}
+            <input aria-label="Document title" maxLength={150} value={title} readOnly={readOnly} onChange={e => {setTitle(e.target.value);changed()}}/>
+          </h1>
+          {!title.trim() && <p role="alert">Enter a title to save.</p>}
+          <div className="writing">
+            {!readOnly && !editor.state.selection.empty && <Toolbar editor={editor} comment={comment}/>}
+            <EditorContent editor={editor}/>
+          </div>
+        </>}
+      </article></main>
+      {drawer && <Comments id={id} comments={comments} update={setComments} close={() => {setDrawer(false);compose(false)}} readOnly={readOnly} composing={composing} compose={compose}/>}
     </div>
-    {exportError && <p role="alert" className="text-red-700">{exportError}</p>}
-    {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
-    {!version && !error && <p>Loading…</p>}
-    {version > 0 && editor && <section className="rounded-xl bg-white shadow-sm">
-      <input className="w-full px-6 py-5 text-2xl font-semibold" aria-label="Document title" maxLength={150}
-        readOnly={readOnly} value={title} onChange={e => { setTitle(e.target.value); changed() }} />
-      {!title.trim() && <p className="px-6 text-red-700">Enter a title to save.</p>}
-      {!readOnly && <Toolbar editor={editor} />}
-      <EditorContent editor={editor} />
-    </section>}
-  </main>
+  </>
 }

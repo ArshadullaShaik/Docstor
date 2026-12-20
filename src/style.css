@@ -1,11 +1,122 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
+@import "material-symbols/outlined.css";
 
-.tiptap { padding: clamp(1.5rem, 5vw, 4rem); min-height: 55vh; line-height: 1.75; overflow-wrap: anywhere; }
-.tiptap:focus { outline: 2px solid #c7d2fe; outline-offset: -2px; }
-.tiptap :is(h1,h2,h3) { font-weight: 700; line-height: 1.3; margin: 1em 0 .4em; }
-.tiptap > :first-child { margin-top: 0; }
-.tiptap h1 { font-size: 2rem; }
-.tiptap h2 { font-size: 1.5rem; }
-.tiptap h3 { font-size: 1.2rem; }
-.tiptap ul { list-style: disc; padding-left: 1.6em; }
-.tiptap ol { list-style: decimal; padding-left: 1.6em; }
+:root { --line:#e9e9e7; --sub:#615e57; --soft:#f7f7f5; --hover:#efefed; --ink:#37352f; --blue:#2383e2 }
+body { font:14px/20px 'Inter Variable',sans-serif; color:var(--ink); background:var(--soft); -webkit-font-smoothing:antialiased }
+::selection { background:#d4e3ff }
+button { cursor:pointer; transition:background .1s; }
+button:disabled {cursor:default}
+button:focus-visible,select:focus-visible { outline:2px solid var(--blue) }
+.workspace { height:100dvh; display:flex; background:white }
+.workspace button:not(dialog button), .panel button,.comments button,.row,h1,header,header nav,.actions,.avatars,.tools,.page-actions { display:flex; align-items:center; gap:4px }
+.workspace button:not(dialog button) { border-radius:4px; justify-content:center }
+.workspace button:not(:disabled,.primary,.dismiss):hover,.tools label:hover { background:var(--hover) }
+.workspace .primary,.actions>button.bg-\[\#37352f\] { background:var(--ink); color:white; padding:5px 12px; border-radius:6px; font:500 13px/18px 'Inter Variable',sans-serif }
+.workspace .primary:hover {opacity:.9}
+.sidebar { width:240px; background:var(--soft); border-right:1px solid var(--line); flex:none; display:flex; flex-direction:column; justify-content:space-between; color:var(--sub) }
+.nav-body { padding:12px; overflow:auto; display:flex; flex-direction:column; gap:16px }
+.sidebar nav,.nested { display:grid; gap:2px; grid-template-columns:minmax(0,1fr) }
+.sidebar button:not(dialog button) { justify-content:start; gap:8px; padding:4px 8px; min-height:28px; font-size:14px; text-align:left }
+.sidebar .brand { font-weight:600; color:var(--ink) }
+.brand b { background:var(--ink); color:white; border-radius:4px; width:20px; line-height:20px; text-align:center; font-size:12px }
+.brand .material-symbols-outlined,kbd,.panel small { margin-left:auto }
+.sidebar .search {background:white; border:1px solid var(--line); font-size:13px!important}
+kbd {font-size:12px}
+.tree,footer { border-top:1px solid var(--line); padding-top:4px }
+.tree small { padding:6px 8px; font-weight:500; font-size:12px }
+.nested { padding-left:16px }
+.tree [aria-current] {background:#e8e7e3; color:var(--ink)}
+.tree button[aria-expanded] {gap:4px!important}
+footer { padding:12px; display:flex; justify-content:space-between; font-weight:500 }
+footer button:first-child { flex:1 }
+.work,.canvas,header nav {flex:1; min-width:0}
+.work {display:flex; flex-direction:column}
+header {height:48px; border-bottom:1px solid var(--line); padding:0 16px; gap:8px; font-size:13px; font-weight:500; color:var(--sub); flex:none}
+header nav {white-space:nowrap; overflow:hidden}
+header nav button,header nav span {padding:2px 4px}
+header strong {color:var(--ink); font-weight:500}
+.actions {gap:12px}
+.actions>button,header>button {min-width:28px;height:28px}
+.actions .save {font-size:12px}
+.avatars {gap:0; padding:0 2px}
+.avatar {width:24px; height:24px; border-radius:50%; background:#f4e4da; display:grid; place-items:center; color:#633724; font-size:11px; font-weight:600}
+.avatars .avatar {box-shadow:0 0 0 2px #0f766e}
+.avatars .avatar:nth-child(2) {margin-left:-6px; box-shadow:0 0 0 2px var(--blue);background:#dbeafe;color:#004884}
+.avatars .avatar:last-child {margin-left:-6px;box-shadow:0 0 0 2px #b45309;background:#fff1cc}
+.comment-toggle {background:var(--soft); padding:4px 8px}
+.comment-toggle b {border-radius:20px; min-width:20px; font-size:12px; font-weight:500; background:#ebf1ff; color:#004884}
+[aria-pressed=true] {font-variation-settings:"FILL" 1;color:var(--blue)}
+.body {display:flex; min-height:0;flex:1}
+.canvas {padding:48px; overflow:auto}
+article {max-width:740px; margin:auto}
+.page-actions {gap:12px;color:var(--sub);font-size:12px; font-weight:500}
+.page-actions button {padding:0 4px}
+h1 {gap:12px; font-weight:700; font-size:32px; letter-spacing:-.5px; line-height:40px; margin:24px 0}
+h1 input {min-width:0;flex:1;outline:none;letter-spacing:inherit}
+h1 input:focus {background:var(--soft)}
+.writing {position:relative; padding-top:24px}
+.tools {position:sticky; top:-44px; margin:-45px 0 7px; width:max-content; max-width:100%; z-index:3; background:white; border:1px solid var(--line);border-radius:8px; box-shadow:0 2px 8px #37352f14; padding:4px 6px; gap:2px}
+.tools button,.tools label {height:28px; width:28px;display:grid;place-items:center;position:relative}
+.tools button:nth-child(4) {margin-right:10px}
+.tools button:nth-child(4):after {position:absolute;right:-6px;content:'';height:16px;width:1px;background:var(--line)}
+.tools input {position:absolute; opacity:0; width:100%;height:100%;cursor:pointer}
+.tools label:focus-within {outline:2px solid var(--blue)}
+.tools [aria-pressed=true] {background:#ebf1ff;color:#004884}
+.tiptap {font-size:15px; line-height:1.625; outline:none; min-height:50vh;overflow-wrap:anywhere}
+.tiptap > *+* {margin-top:24px}
+.tiptap :is(h1,h2,h3) {font-weight:600;letter-spacing:-.25px}
+.tiptap h2 {font-size:20px;line-height:28px}
+.tiptap h3 {font-size:17px}
+.tiptap ul {list-style:disc;padding-left:24px}
+.tiptap ol {list-style:decimal;padding-left:24px}
+.tiptap ul[data-type=taskList] {list-style:none;padding:0;margin-top:12px}
+.tiptap ul[data-type=taskList] li {display:flex;gap:8px;align-items:baseline;margin-top:8px}
+.tiptap input {width:16px;height:16px;vertical-align:middle; accent-color:var(--blue);cursor:pointer}
+.tiptap li[data-checked=true] p {text-decoration:line-through;color:var(--sub)}
+.tiptap blockquote {display:flex;gap:12px;padding:12px 16px;border:1px solid var(--line);background:var(--soft);border-radius:6px;font-size:14px}
+.tiptap blockquote:before {content:'info';font:18px/23px "Material Symbols Outlined";color:var(--blue)}
+.tiptap a {text-decoration:underline;color:var(--blue)}
+.tiptap code {background:var(--soft);padding:2px 4px}
+.tiptap table {width:100%;border-collapse:separate;border-spacing:0;border-radius:8px;border:1px solid var(--line);overflow:hidden;font:400 14px/20px 'Inter Variable',sans-serif}
+.tiptap th,.tiptap td {padding:12px 16px;text-align:left;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.tiptap tr:last-child td {border-bottom:none}
+.tiptap tr>:last-child {border-right:none}
+.tiptap th {background:var(--soft);color:var(--sub);font:500 12px/16px 'Inter Variable',sans-serif;padding:8px 16px}
+.roadmap td:nth-child(2) {color:var(--sub)}
+.roadmap td:last-child p {display:inline-block;padding:2px 8px;font-size:12px;line-height:16px;font-weight:500;border-radius:20px;background:#ebf1ff;color:#004884}
+.roadmap tr:nth-child(3) td:last-child p {background:#c5ffca;color:#003916}
+.roadmap tr:nth-child(4) td:last-child p {background:#ffede5;color:#763300}
+.comments {width:300px;flex:none;border-left:1px solid var(--line);padding:16px;overflow:auto;background:white}
+.row {justify-content:space-between;gap:8px}
+.row h2 {font-size:15px;font-weight:600}
+.comments section {border:1px solid var(--line);border-radius:6px;margin-top:16px;padding:12px;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.comments small {display:block}
+.comments small,.comments button {color:var(--sub);font-size:12px;line-height:16px}
+.comments p,.panel p {margin:12px 0;font-size:14px;line-height:1.625;font-weight:400}
+.comments form {padding-top:4px;border-top:1px solid var(--line);margin-top:12px}
+.comments input,.panel input {background:var(--soft);border:1px solid var(--line);border-radius:4px;width:100%;padding:4px 8px;font-size:14px;font-weight:400}
+.comments .primary {margin-top:8px}
+.resolved {opacity:.6}
+.cover {height:110px;background:linear-gradient(135deg,#d9e9ec,#f2e4da);margin-bottom:20px}
+[role=alert] {color:#a82a21}
+.panel,.popup {border:1px solid var(--line);border-radius:10px;padding:16px;box-shadow:0 8px 32px #37352f18;color:var(--ink);background:white;overflow:auto}
+.panel {margin:auto;width:min(92vw,430px);max-height:75vh}
+.panel::backdrop {background:#37352f45}
+.panel input {margin:12px 0}
+.panel>button,.popup button,.empty button {width:100%;text-align:left;justify-content:flex-start!important;padding:7px 8px}
+.popup {position:absolute;right:12px;top:44px;z-index:20;width:196px;padding:5px;max-height:85vh}
+.scrim {display:none!important}
+.dismiss {position:fixed;inset:0;z-index:19; width:100%;height:100%}
+.empty {padding:48px;max-width:640px;width:100%;margin:0 auto}
+@media(max-width:1079px){.comments{position:fixed;right:0;top:48px;bottom:0;z-index:8;box-shadow:-6px 6px 20px #37352f12}.avatars{display:none}.canvas{padding:36px 24px}.tools{top:-32px}}
+@media(max-width:900px){.sidebar{position:fixed;inset:0 auto 0 0;z-index:12}.scrim{display:block!important;position:fixed;inset:0;background:#37352f33;z-index:11}}
+@media(max-width:680px){header{padding:0 8px;gap:4px}.actions{gap:5px}header nav>*:not(strong),.save span:last-child{display:none}.canvas{padding:24px 16px}.tools{top:-20px}h1{font-size:24px}.page-actions{gap:6px}.tiptap table{font-size:12px}.tiptap td,.tiptap th{padding:6px}.page-actions button{font-size:11px}.comments{width:min(300px,100vw)}}
+.sample-selection {background:#d4e3ff;border-radius:4px;padding:2px 4px}
+.roadmap:has(.sample-selection) .tiptap>p:nth-child(2)::after {
+  content:'Alex';display:inline-block;vertical-align:top;transform:translateY(-15px);color:white;
+  font-size:12px;line-height:16px;padding:0 6px;margin-left:2px;height:35px;margin-bottom:-15px;
+  background:linear-gradient(#0f766e,#0f766e) top/100% 16px no-repeat,linear-gradient(#0f766e,#0f766e) left/2px 100% no-repeat;
+  border-radius:4px 4px 0 0
+}
+.workspace .actions>button[class*="bg-"]:hover {background:#37352f;opacity:.9}

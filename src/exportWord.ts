@@ -8,6 +8,21 @@ export function wordFile(title: string, content: JSONContent) {
 
   function block(node: JSONContent, depth = 0, list?: string) {
     const children = node.content ?? []
+    if (node.type === 'tableRow') {
+      const cellText = (item: JSONContent): string => item.text ?? item.content?.map(cellText).join('') ?? ''
+      paragraphs.push(new Paragraph(children.map(cellText).join('  |  ')))
+      return
+    }
+    if (node.type === 'table' || node.type === 'blockquote' || node.type === 'taskList') {
+      children.forEach(child => block(child))
+      return
+    }
+    if (node.type === 'taskItem') {
+      children.forEach((child, index) => block(index ? child : { ...child, content: [
+        { type: 'text', text: node.attrs?.checked ? '☑ ' : '☐ ' }, ...(child.content ?? [])
+      ] }))
+      return
+    }
     if (node.type === 'orderedList' || node.type === 'bulletList') {
       const reference = node.type === 'bulletList' ? 'bullet' : 'list-' + numbering.length
       if (reference !== 'bullet') {

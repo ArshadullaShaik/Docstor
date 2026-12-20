@@ -28,3 +28,18 @@ test('Word export preserves text, headings, emphasis and list markup', async () 
     zip.close()
   }
 })
+
+test('checklist, callout and table text survive Word export', async () => {
+  const file = await wordFile('Notes', {
+    type: 'doc',
+    content: [
+      { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: true }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Finalize sync' }] }] }] },
+      { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Launch Priority' }] }] },
+      { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Feature' }] }] }] }] }
+    ]
+  })
+  const text = await docxText(Buffer.from(await file.arrayBuffer()))
+  assert.match(text, /Finalize sync/)
+  assert.match(text, /Launch Priority/)
+  assert.match(text, /Feature/)
+})
