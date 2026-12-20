@@ -33,13 +33,17 @@ Open http://127.0.0.1:3000. The server seeds three users on startup. For a dedic
 
 ## Import a document
 
-Select **Import file**. The filename without its extension becomes the title (maximum 150 characters). The preview opens automatically. After refreshing, click the title to reopen it.
+Select **Import file**. The filename without its extension becomes the title (maximum 150 characters). The editor opens automatically. After refreshing, click the title to reopen it.
 
 | Format | Limit | Imported content |
 | --- | --- | --- |
 | UTF-8 .txt, .md, .markdown, .csv | 100 KB | Literal text including Markdown syntax and CSV delimiters |
 | .docx | 2 MB file, 2 MB body XML, 100 KB extracted text | Main body text, tabs and paragraph breaks. Images, styles, headers and layout are omitted. |
 
-Try [notes.docx](server/fixtures/notes.docx). Empty, encrypted or unreadable files are rejected. The browser sends the file as raw bytes to `POST /api/v1/documents?filename=notes.docx`. Express converts each line into a TipTap paragraph. Only the converted document is stored. The preview uses `GET /api/v1/documents/:id` with the same visibility filter as the list.
+Try [notes.docx](server/fixtures/notes.docx). Empty, encrypted or unreadable files are rejected. The browser sends the file as raw bytes to `POST /api/v1/documents?filename=notes.docx`. Express converts each line into a TipTap paragraph. Only the converted document is stored. The editor uses `GET /api/v1/documents/:id` with the same visibility filter as the list.
 
-Previews are read-only. Editing, version-checked saves and sharing controls are pending.
+## Editing
+
+Click a document to rename it or edit its body. TipTap supports bold, italic, underline, headings, bullet and numbered lists, undo and redo. Save manually or pause typing for 800 ms. Wait for **Saved** before leaving.
+
+PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version in one conditional update. If another tab saves first, copy your unsaved draft before reopening the latest version. Saves have a 1 MB JSON limit. Sharing controls are pending.

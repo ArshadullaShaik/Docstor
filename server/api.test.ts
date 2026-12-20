@@ -34,6 +34,26 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   assert.equal(list[0].role, 'owner')
   assert.deepEqual(await (await docs(maya._id)).json(), [])
 
+  await t.test('formatting survives reopen and stale or unauthorized writes fail', async () => {
+    const url = base + '/documents/' + list[0].id
+    const content = { type: 'doc', content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Plan' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Hello', marks: [{ type: 'bold' }] }] }
+    ] }
+    const patch = (user: string, value: object) => fetch(url, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-User-Id': user },
+      body: JSON.stringify({ title: 'Updated', version: 1, content: value })
+    })
+    assert.equal((await patch(maya._id, content)).status, 403)
+    assert.equal((await patch(alex._id, { type: 'doc', content: [{ type: 'script' }] })).status, 400)
+    assert.equal((await patch(alex._id, content)).status, 200)
+    assert.equal((await patch(alex._id, content)).status, 409)
+    const saved = await (await fetch(url, { headers: { 'X-User-Id': alex._id } })).json()
+    assert.equal(saved.title, 'Updated')
+    assert.equal(saved.version, 2)
+    assert.deepEqual(saved.content, content)
+  })
+
   await t.test('import preserves plain text and rejects invalid uploads without creating documents', async () => {
     const upload = (body: string | Uint8Array<ArrayBuffer>, filename = 'Notes.TXT') =>
       fetch(base + '/documents?filename=' + filename, {

@@ -1,3 +1,5 @@
+import { getSchema } from '@tiptap/core'
+import { extensions } from '../extensions.ts'
 import express from 'express'
 import { docxText } from './docx.ts'
 import { fileExtension } from '../formats.ts'
@@ -6,7 +8,7 @@ import { z } from 'zod'
 import { Document, User } from './models.ts'
 
 export const api = express.Router()
-api.use(express.json())
+api.use(express.json({ limit: '1mb' }))
 
 api.get('/users', async (_, res) => {
   res.json(await User.find().select('name email').sort({ name: 1 }))
@@ -42,6 +44,42 @@ api.get('/documents/:id', async (req, res) => {
     .select('title content version')
   if (!doc) return res.status(404).json({ error: 'Document unavailable.' })
   res.json(doc)
+})
+
+const schema = getSchema(extensions)
+const edit = z.strictObject({
+  title: z.string().trim().min(1).max(150),
+  version: z.number().int().positive(),
+  content: z.object({ type: z.literal('doc') }).passthrough()
+})
+
+api.patch('/documents/:id', async (req, res) => {
+  const parsed = edit.safeParse(req.body)
+  if (!parsed.success || !/^[a-f0-9]{24}$/i.test(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid document or title.' })
+  }
+  const { title, version } = parsed.data
+  let content
+  try {
+    const node = schema.nodeFromJSON(parsed.data.content)
+    node.check()
+    node.descendants(child => {
+      if (child.type.name === 'heading' && ![1, 2, 3].includes(child.attrs.level)) throw new Error('Invalid heading')
+    })
+    content = node.toJSON()
+  } catch {
+    return res.status(400).json({ error: 'Unsupported document structure.' })
+  }
+  const userId = res.locals.userId
+  const writable = {
+    _id: req.params.id,
+    $or: [{ ownerId: userId }, { collaborators: { $elemMatch: { userId, role: 'editor' } } }]
+  }
+  const saved = await Document.findOneAndUpdate({ ...writable, version },
+    { $set: { title, content }, $inc: { version: 1 } }, { returnDocument: 'after' }).select('version')
+  if (saved) return res.json({ version: saved.version })
+  if (!await Document.exists(writable)) return res.status(403).json({ error: 'Editing access unavailable.' })
+  res.status(409).json({ error: 'Newer edits exist. Copy your draft before reopening.' })
 })
 
 const readUpload = express.raw({ type: ['text/plain', 'application/octet-stream'], limit: '2mb' })

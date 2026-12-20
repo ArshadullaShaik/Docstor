@@ -6,32 +6,14 @@ import './style.css'
 type User = { _id: string, name: string }
 type Summary = { id: string, title: string, role: string, updatedAt: string }
 
-async function request(path: string, options?: RequestInit) {
-  const response = await fetch('/api/v1/' + path, options)
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.error)
-  return data
-}
+import { request } from './request'
+import { DocumentEditor } from './DocumentEditor'
 
-type Paragraph = { content?: { text: string }[] }
-
-function Preview({ id, userId }: { id: string, userId: string }) {
-  const [text, setText] = useState<string>()
-  useEffect(() => {
-    request('documents/' + id, { headers: { 'X-User-Id': userId } })
-      .then(doc => setText(doc.content.content.map((p: Paragraph) => p.content?.[0].text ?? '').join('\n')))
-      .catch(err => setText(err.message))
-  }, [id, userId])
-  return <div className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere px-5 pb-5 text-slate-700">
-    {text === undefined ? 'Loading…' : text || 'Empty document'}
-  </div>
-}
-
-function Library({ userId }: { userId: string }) {
+function Library({ userId, open }: { userId: string, open: (doc: Summary) => void }) {
   const [docs, setDocs] = useState<Summary[]>()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState('')
-  const [open, setOpen] = useState('')
+
   const [title, setTitle] = useState('')
 
   useEffect(() => {
@@ -56,9 +38,7 @@ function Library({ userId }: { userId: string }) {
         headers: { 'X-User-Id': userId, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
         body: file ?? JSON.stringify({ title: title.trim() || undefined })
       })
-      setDocs([doc, ...docs])
-      if (file) setOpen(doc.id)
-      else setTitle('')
+      open(doc)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create document.')
     } finally {
@@ -94,19 +74,19 @@ function Library({ userId }: { userId: string }) {
       {docs?.length === 0 && <li className="p-12 text-center text-slate-600">Your first document will appear here.</li>}
       {docs?.map(doc => <li key={doc.id}>
         <button className="flex w-full cursor-pointer items-center gap-4 p-5 text-left hover:text-indigo-700"
-          aria-expanded={open === doc.id} onClick={() => setOpen(open === doc.id ? '' : doc.id)}>
-        <span aria-hidden="true">{open === doc.id ? '−' : '+'}</span>
+          disabled={!!saving} onClick={() => open(doc)}>
         <span className="flex-1 font-medium wrap-anywhere">{doc.title}</span>
         <span className="text-sm text-slate-600">{doc.role === 'owner' ? 'Owned by you' : 'Shared · ' + doc.role}</span>
         <time className="hidden text-sm text-slate-600 sm:block">{new Date(doc.updatedAt).toLocaleDateString()}</time>
         </button>
-        {open === doc.id && <Preview id={doc.id} userId={userId} />}
+
       </li>)}
     </ul>
   </main>
 }
 
 function App() {
+  const [doc, setDoc] = useState<Summary>()
   const [users, setUsers] = useState<User[]>([])
   const [id, setId] = useState(sessionStorage.getItem('user'))
   const [failed, setFailed] = useState(false)
@@ -118,15 +98,16 @@ function App() {
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
         <strong className="text-xl tracking-tight text-indigo-700">Docstor</strong>
-        <label className="text-sm text-slate-600">Demo user
+        {doc ? <span>{current.name}</span> : <label className="text-sm text-slate-600">Demo user
           <select value={current._id} className="ml-2 rounded-lg border border-slate-300 p-2 font-medium text-slate-900"
             onChange={e => { sessionStorage.setItem('user', e.target.value); setId(e.target.value) }}>
             {users.map(user => <option key={user._id} value={user._id}>{user.name}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
     </header>
-    <Library key={current._id} userId={current._id} />
+    {doc ? <DocumentEditor id={doc.id} userId={current._id} readOnly={doc.role === 'viewer'} close={() => setDoc(undefined)} />
+      : <Library key={current._id} userId={current._id} open={setDoc} />}
   </>
 }
 
