@@ -54,10 +54,13 @@ function BlockBar({ editor }: { editor: Editor }) {
   </div>
 }
 
+type ActiveMember = { userId: string, name: string, typing: boolean }
 type Props = { id:string, userId:string, users:Person[], guard: React.RefObject<() => boolean>, toggle:()=>void, browse:(name:string)=>void, trash:()=>void, rename:(title:string)=>void }
 
 export default function DocumentEditor({ id,userId,users,guard,toggle,browse,trash,rename }: Props) {
   const [comments,setComments] = useState<Thread[]>([])
+  const [activeMembers, setActiveMembers] = useState<ActiveMember[]>([])
+  const lastTypingPing = useRef(0)
   const [drawer,setDrawer] = useState(innerWidth >= 1080)
   const [composing,compose] = useState(false)
   const [menu,setMenu] = useState(false)
@@ -81,6 +84,12 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
   function changed() {
     const now = performance.now()
     setEdits(previous => ({ first: previous?.first ?? now, last: now }))
+    if (!readOnly && now - lastTypingPing.current > 1500) {
+      lastTypingPing.current = now
+      void request('documents/' + id + '/presence', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ typing: true })
+      }).catch(() => {})
+    }
   }
   const editor = useEditor({
     extensions, editable: !readOnly, shouldRerenderOnTransaction: true,
@@ -103,6 +112,37 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
     }).catch(err => setError(err.message))
     return () => { active = false }
   }, [editor, id])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function subscribe() {
+      try {
+        const headers: HeadersInit = {}
+        const token = sessionStorage.getItem('token')
+        if (token) headers.Authorization = 'Bearer ' + token
+        const response = await fetch('/api/v1/documents/' + id + '/presence', { headers, signal: controller.signal })
+        if (!response.ok || !response.body) return
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const events = buffer.split('\n\n')
+          buffer = events.pop() ?? ''
+          for (const event of events) {
+            const line = event.split('\n').find(l => l.startsWith('data: '))
+            if (line) setActiveMembers(JSON.parse(line.slice(6)))
+          }
+        }
+      } catch {
+        // Ignore abort on unmount/switch.
+      }
+    }
+    void subscribe()
+    return () => controller.abort()
+  }, [id])
 
   async function download() {
     if (!editor || exporting) return
@@ -183,7 +223,15 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
       <nav><button onClick={() => browse('Recent')}>Documents</button><span>/</span><strong className="truncate">{title}</strong></nav>
       <div className="actions">
         <button className="save" title={status} disabled={!dirty || saving || !title.trim()} onClick={save}><Icon name={dirty ? 'cloud_upload':'cloud_done'} size={16}/><span>{status}</span></button>
-        <div className="avatars" aria-label="Workspace members">{users.map(person => <span key={person._id} title={person.name} className="avatar">{person.name[0]}</span>)}</div>
+        <div className="avatars" aria-label="Active collaborators">
+          {activeMembers.map(member => <span key={member.userId} title={member.name + (member.typing ? ' (typing…)' : '')}
+            className={'avatar' + (member.typing ? ' typing' : '')}>{member.name[0]}</span>)}
+        </div>
+        {activeMembers.some(m => m.typing && m.userId !== userId) && (
+          <span className="typing-label" aria-live="polite">
+            {activeMembers.filter(m => m.typing && m.userId !== userId).map(m => m.name).join(', ')} typing…
+          </span>
+        )}
         <button className="comment-toggle" aria-label="Comments" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}><Icon name="chat_bubble_outline"/><b>{comments.filter(c => !c.resolved).length}</b></button>
         {role === 'owner' && <Sharing id={id} userId={userId} users={users}/>}
         <button title="Favorite document" aria-pressed={star} onClick={() => {

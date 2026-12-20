@@ -42,6 +42,81 @@ api.get('/documents/:id', async (req, res) => {
   res.json({ comments: doc.comments, _id: doc._id, title: doc.title, content: doc.content, version: doc.version, role })
 })
 
+// ponytail: in-memory presence map (single Node process; use Redis pub/sub for multi-instance).
+type PresenceEntry = { name: string, typingUntil: number, timer?: ReturnType<typeof setTimeout>, clients: Set<express.Response> }
+const presence = new Map<string, Map<string, PresenceEntry>>()
+
+function broadcastPresence(docId: string) {
+  const room = presence.get(docId)
+  if (!room) return
+  const now = Date.now()
+  const payload = 'data: ' + JSON.stringify([...room.entries()].map(([userId, entry]) => ({
+    userId, name: entry.name, typing: entry.typingUntil > now
+  }))) + '\n\n'
+  for (const entry of room.values()) {
+    for (const client of entry.clients) client.write(payload)
+  }
+}
+
+api.get('/documents/:id/presence', async (req, res) => {
+  const docId = req.params.id
+  const userId = res.locals.userId
+  if (!await Document.exists({ _id: docId, ...visibleTo(userId) })) {
+    return res.status(404).json({ error: 'Document unavailable.' })
+  }
+  const user = await User.findById(userId).select('name').lean()
+  if (!user) return res.status(401).json({ error: 'Account unavailable.' })
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
+  res.flushHeaders()
+
+  const room = presence.get(docId) ?? new Map<string, PresenceEntry>()
+  presence.set(docId, room)
+  const entry = room.get(userId) ?? { name: user.name, typingUntil: 0, clients: new Set() }
+  entry.clients.add(res)
+  room.set(userId, entry)
+  broadcastPresence(docId)
+
+  req.on('close', () => {
+    entry.clients.delete(res)
+    if (!entry.clients.size && entry.typingUntil <= Date.now()) {
+      if (entry.timer) clearTimeout(entry.timer)
+      room.delete(userId)
+      if (!room.size) presence.delete(docId)
+    }
+    broadcastPresence(docId)
+  })
+})
+
+api.post('/documents/:id/presence', async (req, res) => {
+  const docId = req.params.id
+  const userId = res.locals.userId
+  const parsed = z.strictObject({ typing: z.boolean() }).safeParse(req.body)
+  if (!parsed.success) return res.status(400).json({ error: 'Invalid presence payload.' })
+  if (!await Document.exists({ _id: docId, ...visibleTo(userId) })) {
+    return res.status(404).json({ error: 'Document unavailable.' })
+  }
+  const user = await User.findById(userId).select('name').lean()
+  if (!user) return res.status(401).json({ error: 'Account unavailable.' })
+
+  const room = presence.get(docId) ?? new Map<string, PresenceEntry>()
+  presence.set(docId, room)
+  const entry = room.get(userId) ?? { name: user.name, typingUntil: 0, clients: new Set() }
+  if (entry.timer) clearTimeout(entry.timer)
+  entry.typingUntil = parsed.data.typing ? Date.now() + 3000 : 0
+  if (parsed.data.typing) {
+    entry.timer = setTimeout(() => {
+      entry.typingUntil = 0
+      if (!entry.clients.size) room.delete(userId)
+      if (!room.size) presence.delete(docId)
+      broadcastPresence(docId)
+    }, 3100)
+    entry.timer.unref()
+  }
+  room.set(userId, entry)
+  broadcastPresence(docId)
+  res.json({ ok: true })
+})
+
 const comment = z.strictObject({
   thread: z.string().regex(objectId).optional(),
   text: z.string().trim().min(1).max(2000).optional(),

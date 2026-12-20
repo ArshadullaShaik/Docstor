@@ -180,6 +180,41 @@ test('only the selected owner sees a new document and cannot assign it to anothe
     assert.equal((await fetch(base + '/documents/' + created.id, { method: 'DELETE', headers: { Authorization: bearer(alex._id) } })).status, 200)
     assert.equal((await fetch(base + '/documents/' + created.id, { headers: { Authorization: bearer(alex._id) } })).status, 404)
   })
+  await t.test('real-time presence streams active users and typing status to authorized collaborators', async () => {
+    const created = await (await docs(alex._id, { title: 'Live Doc' })).json()
+    const docUrl = base + '/documents/' + created.id
+    assert.equal((await fetch(docUrl + '/shares', {
+      method: 'POST', headers: { Authorization: bearer(alex._id), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: maya._id, role: 'editor' })
+    })).status, 201)
+    assert.equal((await fetch(docUrl + '/presence', {
+      method: 'POST', headers: { Authorization: bearer(sam._id), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ typing: true })
+    })).status, 404)
+
+    const ac = new AbortController()
+    const stream = await fetch(docUrl + '/presence', { headers: { Authorization: bearer(alex._id) }, signal: ac.signal })
+    assert.equal(stream.status, 200)
+    const reader = stream.body!.getReader()
+    const decoder = new TextDecoder()
+
+    // Trigger Maya typing
+    assert.equal((await fetch(docUrl + '/presence', {
+      method: 'POST', headers: { Authorization: bearer(maya._id), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ typing: true })
+    })).status, 200)
+
+    let sawMayaTyping = false
+    let buf = ''
+    while (!sawMayaTyping) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      if (buf.includes('"name":"Maya"') && buf.includes('"typing":true')) sawMayaTyping = true
+    }
+    ac.abort()
+    assert.ok(sawMayaTyping)
+  })
   assert.equal((await fetch(base + '/logout', { method: 'POST', headers: { Authorization: bearer(alex._id) } })).status, 200)
   assert.equal((await docs(alex._id)).status, 401)
   await t.test('signup creates a new account, rejects duplicates, and supports login', async () => {

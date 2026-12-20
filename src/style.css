@@ -52,6 +52,9 @@ header strong {color:var(--ink); font-weight:500}
 .avatars .avatar {box-shadow:0 0 0 2px #0f766e}
 .avatars .avatar:nth-child(2) {margin-left:-6px; box-shadow:0 0 0 2px var(--blue);background:#dbeafe;color:#004884}
 .avatars .avatar:last-child {margin-left:-6px;box-shadow:0 0 0 2px #b45309;background:#fff1cc}
+.avatars .avatar.typing {animation:pulse-ring 1.2s infinite}
+.typing-label {font-size:12px;color:var(--blue);font-weight:500;white-space:nowrap}
+@keyframes pulse-ring {0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
 .comment-toggle {background:var(--soft); padding:4px 8px}
 .comment-toggle b {border-radius:20px; min-width:20px; font-size:12px; font-weight:500; background:#ebf1ff; color:#004884}
 [aria-pressed=true] {font-variation-settings:"FILL" 1;color:var(--blue)}
