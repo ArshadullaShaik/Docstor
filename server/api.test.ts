@@ -176,5 +176,17 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   })
   assert.equal((await fetch(base + '/logout', { method: 'POST', headers: { Authorization: bearer(alex._id) } })).status, 200)
   assert.equal((await docs(alex._id)).status, 401)
-
+  await t.test('signup creates a new account, rejects duplicates, and supports login', async () => {
+    const signup = (body: object) => fetch(base + '/signup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    })
+    assert.equal((await signup({ name: 'Jordan', email: 'jordan@example.com', password: 'short' })).status, 400)
+    const created = await signup({ name: 'Jordan', email: 'jordan@example.com', password: 'password123' })
+    assert.equal(created.status, 201)
+    const { token } = await created.json()
+    assert.equal((await fetch(base + '/documents', { headers: { Authorization: 'Bearer ' + token } })).status, 200)
+    assert.equal((await signup({ name: 'Jordan', email: 'jordan@example.com', password: 'password123' })).status, 409)
+    assert.equal((await login('jordan@example.com', 'wrongpass')).status, 401)
+    assert.equal((await login('jordan@example.com', 'password123')).status, 200)
+  })
 })

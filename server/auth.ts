@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
 import { Router } from 'express'
-import { Schema, model } from 'mongoose'
+import { Schema, model, type Types } from 'mongoose'
 import { z } from 'zod'
 import { User } from './models.ts'
 
@@ -27,16 +28,50 @@ auth.use((_, res, next) => {
   next()
 })
 
+const scrypt = promisify(scryptCb)
+
+async function hashPassword(password: string) {
+  const salt = randomBytes(16).toString('hex')
+  const derived = await scrypt(password, salt, 64) as Buffer
+  return salt + ':' + derived.toString('hex')
+}
+
+async function verifyPassword(password: string, stored: string) {
+  const [salt, hex] = stored.split(':')
+  if (!salt || !hex) return false
+  const derived = await scrypt(password, salt, 64) as Buffer
+  const expected = Buffer.from(hex, 'hex')
+  return derived.length === expected.length && timingSafeEqual(derived, expected)
+}
+
+async function issueSession(userId: Types.ObjectId) {
+  const token = randomBytes(32).toString('hex')
+  await Session.create({ _id: digest(token), userId, expiresAt: new Date(Date.now() + 8 * 3600000) })
+  return token
+}
+
+auth.post('/signup', async (req, res) => {
+  const input = z.strictObject({
+    name: z.string().trim().min(1).max(80),
+    email: z.string().trim().toLowerCase().email(),
+    password: z.string().min(6).max(128)
+  }).safeParse(req.body)
+  if (!input.success) return res.status(400).json({ error: 'Provide name, valid email, and password (6+ chars).' })
+  const { name, email, password } = input.data
+  if (await User.exists({ email })) return res.status(409).json({ error: 'An account with this email already exists.' })
+  const user = await User.create({ name, email, passwordHash: await hashPassword(password) })
+  res.status(201).json({ token: await issueSession(user._id) })
+})
+
 auth.post('/login', async (req, res) => {
   const input = z.object({ email: z.string().trim().toLowerCase(), password: z.string().min(1) }).safeParse(req.body)
-  if (!input.success || passwords.get(input.data.email) !== input.data.password) {
-    return res.status(401).json({ error: 'Incorrect email or password.' })
-  }
+  if (!input.success) return res.status(401).json({ error: 'Incorrect email or password.' })
   const user = await User.findOne({ email: input.data.email })
-  if (!user) return res.status(401).json({ error: 'Account unavailable.' })
-  const token = randomBytes(32).toString('hex')
-  await Session.create({ _id: digest(token), userId: user._id, expiresAt: new Date(Date.now() + 8 * 3600000) })
-  res.json({ token })
+  const valid = user?.passwordHash
+    ? await verifyPassword(input.data.password, user.passwordHash)
+    : passwords.get(input.data.email) === input.data.password
+  if (!user || !valid) return res.status(401).json({ error: 'Incorrect email or password.' })
+  res.json({ token: await issueSession(user._id) })
 })
 
 auth.use(async (req, res, next) => {

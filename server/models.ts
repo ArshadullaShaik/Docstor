@@ -2,7 +2,8 @@ import { Schema, model } from 'mongoose'
 
 export const User = model('User', new Schema({
   name: { type: String, required: true },
-  email: { type: String, required: true, unique: true }
+  email: { type: String, required: true, unique: true },
+  passwordHash: String
 }, { timestamps: true }))
 
 const documentSchema = new Schema({
