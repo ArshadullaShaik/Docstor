@@ -36,7 +36,9 @@ function Toolbar({ editor }: { editor: Editor }) {
 
 type Props = { id: string, userId: string, users: Person[], close: () => void }
 
-export function DocumentEditor({ id, userId, users, close }: Props) {
+export default function DocumentEditor({ id, userId, users, close }: Props) {
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const [role, setRole] = useState('viewer')
   const readOnly = role === 'viewer'
   const [title, setTitle] = useState('')
@@ -60,7 +62,7 @@ export function DocumentEditor({ id, userId, users, close }: Props) {
   useEffect(() => {
     if (!editor) return
     let active = true
-    request('documents/' + id, { headers: { 'X-User-Id': userId } }).then(doc => {
+    request('documents/' + id).then(doc => {
       if (!active) return
       editor.chain().setMeta('addToHistory', false).setContent(doc.content, { emitUpdate: false, errorOnInvalidContent: true }).run()
       setRole(doc.role)
@@ -70,7 +72,27 @@ export function DocumentEditor({ id, userId, users, close }: Props) {
       setVersion(doc.version)
     }).catch(err => setError(err.message))
     return () => { active = false }
-  }, [editor, id, userId])
+  }, [editor, id])
+
+  async function download() {
+    if (!editor || exporting) return
+    setExporting(true)
+    setExportError('')
+    const draft = editor.getJSON()
+    try {
+      const { wordFile } = await import('./exportWord')
+      const url = URL.createObjectURL(await wordFile(title, draft))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = (title.trim() || 'Untitled document').replace(/[\\/:*?"<>|]/g, '_') + '.docx'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+    } catch {
+      setExportError('Could not export this document. Please try again.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   async function save() {
     const previous = baseline.current
@@ -87,7 +109,7 @@ export function DocumentEditor({ id, userId, users, close }: Props) {
     try {
       const result = await request('documents/' + id, {
         method: 'PATCH',
-        headers: { 'X-User-Id': userId, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           version,
           title: rename ? nextTitle : undefined,
@@ -125,8 +147,12 @@ export function DocumentEditor({ id, userId, users, close }: Props) {
       <span role="status" className="ml-auto">{!version ? '' : readOnly ? 'View only' : saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
       {!readOnly && <button className="cursor-pointer rounded-md bg-indigo-700 px-4 py-2 text-white disabled:opacity-50"
         disabled={!dirty || saving || !title.trim()} onClick={save}>{error ? 'Retry' : 'Save'}</button>}
+      {version > 0 && <button disabled={exporting} onClick={download} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+        {exporting ? 'Exporting…' : 'Export .docx'}
+      </button>}
       {role === 'owner' && <Sharing id={id} userId={userId} users={users} />}
     </div>
+    {exportError && <p role="alert" className="text-red-700">{exportError}</p>}
     {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
     {!version && !error && <p>Loading…</p>}
     {version > 0 && editor && <section className="rounded-xl bg-white shadow-sm">

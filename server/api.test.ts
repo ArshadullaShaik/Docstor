@@ -28,9 +28,21 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   const address = server.address()
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
-  const [alex, maya, sam] = await (await fetch(base + '/users')).json()
+  const login = (email: string, password: string) => fetch(base + '/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password })
+  })
+  assert.equal((await login('alex@example.com', 'bad')).status, 401)
+  const tokens = new Map<string, string>()
+  for (const name of ['Alex', 'Maya', 'Sam']) {
+    const response = await login(name.toLowerCase() + '@example.com', process.env[name.toUpperCase() + '_PASSWORD'] || name + '-demo-42')
+    assert.equal(response.status, 200)
+    tokens.set(name, 'Bearer ' + (await response.json()).token)
+  }
+  const { users: [alex, maya, sam] } = await (await fetch(base + '/users', { headers: { Authorization: tokens.get('Alex')! } })).json()
+  const bearer = (id: string) => tokens.get([alex, maya, sam].find(user => user._id === id)?.name) ?? ''
+  assert.equal((await fetch(base + '/documents', { headers: { 'X-User-Id': alex._id } })).status, 401)
   const docs = (user: string, body?: object) => fetch(base + '/documents', {
-    headers: { 'X-User-Id': user, 'Content-Type': 'application/json' },
+    headers: { Authorization: bearer(user), 'Content-Type': 'application/json' },
     method: body ? 'POST' : 'GET', body: JSON.stringify(body)
   })
   assert.equal((await docs('unknown')).status, 401)
@@ -49,14 +61,14 @@ test('only the selected owner sees a new document and cannot assign it to anothe
       { type: 'paragraph', content: [{ type: 'text', text: 'Hello', marks: [{ type: 'bold' }] }] }
     ] }
     const patch = (user: string, value: object) => fetch(url, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-User-Id': user },
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: bearer(user) },
       body: JSON.stringify({ title: 'Updated', version: 1, content: value })
     })
     assert.equal((await patch(maya._id, content)).status, 403)
     assert.equal((await patch(alex._id, { type: 'doc', content: [{ type: 'script' }] })).status, 400)
     assert.equal((await patch(alex._id, content)).status, 200)
     assert.equal((await patch(alex._id, content)).status, 409)
-    const saved = await (await fetch(url, { headers: { 'X-User-Id': alex._id } })).json()
+    const saved = await (await fetch(url, { headers: { Authorization: bearer(alex._id) } })).json()
     assert.equal(saved.title, 'Updated')
     assert.equal(saved.version, 2)
     assert.deepEqual(saved.content, content)
@@ -64,7 +76,7 @@ test('only the selected owner sees a new document and cannot assign it to anothe
 
   await t.test('partial saves keep untouched fields and reject empty changes', async () => {
     const url = base + '/documents/' + list[0].id
-    const headers = { 'X-User-Id': alex._id, 'Content-Type': 'application/json' }
+    const headers = { Authorization: bearer(alex._id), 'Content-Type': 'application/json' }
     const read = async () => (await fetch(url, { headers })).json()
     const patch = (data: object) => fetch(url, { headers, method: 'PATCH', body: JSON.stringify(data) })
     const { content, version } = await read()
@@ -81,11 +93,14 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   await t.test('only owners manage roles and revocation blocks an open editor', async () => {
     const url = base + '/documents/' + list[0].id
     const call = (user: string, path = '', method = 'GET', body?: object) => fetch(url + path, {
-      method, headers: { 'X-User-Id': user, 'Content-Type': 'application/json' },
+      method, headers: { Authorization: bearer(user), 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
     const grant = (userId: string, role: string) => call(alex._id, '/shares', 'POST', { userId, role })
     const target = '/shares/' + maya._id
+    assert.equal((await call(maya._id, '/shares')).status, 403)
+    assert.equal((await call(maya._id, '/shares', 'POST', { userId: sam._id, role: 'editor' })).status, 403)
+    assert.deepEqual(await (await call(alex._id, '/shares')).json(), [])
     assert.equal((await grant(alex._id, 'viewer')).status, 400)
     assert.equal((await grant(maya._id, 'owner')).status, 400)
     assert.equal((await grant(maya._id, 'viewer')).status, 201)
@@ -111,7 +126,7 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   await t.test('import preserves plain text and rejects invalid uploads without creating documents', async () => {
     const upload = (body: string | Uint8Array<ArrayBuffer>, filename = 'Notes.TXT') =>
       fetch(base + '/documents?filename=' + filename, {
-        method: 'POST', headers: { 'X-User-Id': alex._id, 'Content-Type': 'application/octet-stream' }, body
+        method: 'POST', headers: { Authorization: bearer(alex._id), 'Content-Type': 'application/octet-stream' }, body
       })
     assert.equal((await upload('bad zip', 'fake.docx')).status, 400)
     assert.equal((await upload('x'.repeat(2097153), 'large.docx')).status, 413)
@@ -123,7 +138,7 @@ test('only the selected owner sees a new document and cannot assign it to anothe
     assert.equal(imported.status, 201)
     const { id, title } = await imported.json()
     assert.equal(title, 'Notes')
-    const open = (user: string) => fetch(base + '/documents/' + id, { headers: { 'X-User-Id': user } })
+    const open = (user: string) => fetch(base + '/documents/' + id, { headers: { Authorization: bearer(user) } })
     assert.equal((await open(maya._id)).status, 404)
     const doc = await (await open(alex._id)).json()
     assert.deepEqual(doc.content.content, [
@@ -143,8 +158,11 @@ test('only the selected owner sees a new document and cannot assign it to anothe
       assert.equal(response.status, 201, name)
       const summary = await response.json()
       assert.equal(summary.title, 'notes')
-      const saved = await (await fetch(base + '/documents/' + summary.id, { headers: { 'X-User-Id': alex._id } })).json()
+      const saved = await (await fetch(base + '/documents/' + summary.id, { headers: { Authorization: bearer(alex._id) } })).json()
       assert.deepEqual(saved.content.content.map((p: { content: { text: string }[] }) => p.content[0].text), expected.split('\n'))
     }
   })
+  assert.equal((await fetch(base + '/logout', { method: 'POST', headers: { Authorization: bearer(alex._id) } })).status, 200)
+  assert.equal((await docs(alex._id)).status, 401)
+
 })

@@ -21,7 +21,7 @@ export function Sharing({ id, userId, users }: { id: string, userId: string, use
     try {
       const path = 'documents/' + id + '/shares' + (existing ? '/' + person._id : '')
       setGrants(await request(path, {
-        method, headers: { 'X-User-Id': userId, 'Content-Type': 'application/json' },
+        method, headers: { 'Content-Type': 'application/json' },
         body: role ? JSON.stringify({ role, userId: person?._id }) : undefined
       }))
       if (person) setMessage(role ? person.name + ' now has ' + role + ' access.' : 'Removed access for ' + person.name + '.')

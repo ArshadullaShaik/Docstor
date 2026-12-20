@@ -1,6 +1,14 @@
 # Docstor
 
-First milestone. Create a blank document and switch between Alex, Maya and Sam to check which documents each account can see. Refresh to confirm persistence. Demo identities are selectable by anyone. Use sample data only.
+Create, import, edit and share documents with three demo accounts. Use sample data only. These credentials are public.
+
+| Account | Email | Password |
+| --- | --- | --- |
+| Alex | alex@example.com | Alex-demo-42 |
+| Maya | maya@example.com | Maya-demo-42 |
+| Sam | sam@example.com | Sam-demo-42 |
+
+Sign out on the document list or use separate fresh tabs for each account. Each tab keeps a bearer token in sessionStorage. MongoDB stores the token digest and an eight-hour expiration. Signing out revokes the token. The fixed demo passwords can be overridden using ALEX_PASSWORD, MAYA_PASSWORD and SAM_PASSWORD in .env. There is no registration, password recovery or production identity provider.
 
 ## Run locally
 
@@ -26,7 +34,7 @@ Open http://127.0.0.1:3000. The server seeds three users on startup. For a dedic
 
 ## Trace a create request
 
-1. In src/main.tsx, Library sends a title and the tab's selected demo identity to POST /api/v1/documents.
+1. In src/main.tsx, Library sends a title and the tab's session token to POST /api/v1/documents.
 2. server/index.ts mounts the Express router from server/api.ts. The router checks the identity against MongoDB and validates the body with Zod.
 3. server/models.ts defines the document defaults. MongoDB stores the owner, blank editor tree, version and collaborators together.
 4. GET /api/v1/documents filters by owner or collaborator and omits the editor tree.
@@ -51,8 +59,12 @@ PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version 
 ## Review sharing
 
 1. As Alex, open a document and select **Share**. Set Maya to **Editor** and Sam to **Viewer**. Each selection saves immediately.
-2. Select **Done**, then **All documents**. Switch to Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
-3. Switch to Sam. The same document opens read-only. Only Alex can manage access.
+2. Select **Done**, then **All documents**. Sign out, sign in as Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
+3. Sign out and sign in as Sam. The same document opens read-only. Only Alex can manage access.
 4. As Alex, choose **Remove access** for Maya. Her next list refresh hides the document. Any new read or save is denied, even from an already open editor. Previously loaded text remains visible until closed.
 
-Sharing uses the embedded collaborators array. Owner checks apply to every sharing change. Content saves require the selected user to be the owner or have their own editor grant. Identity selection is simulated and anyone can select Alex. Changes across tabs appear on refresh or reopen.
+Sharing uses the embedded collaborators array. Owner checks apply to every sharing change. Content saves require the selected user to be the owner or have their own editor grant. Changes across tabs appear on refresh or reopen.
+
+## Export to Word
+
+Select **Export .docx** in the editor. Anyone with the document open, including a viewer, can download their current local copy. Export includes unsaved edits and preserves headings, emphasis, lists and paragraph breaks. The title becomes the file name. Importing that file back into Docstor extracts text only.

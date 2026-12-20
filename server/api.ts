@@ -1,3 +1,4 @@
+import { auth } from './auth.ts'
 import { getSchema } from '@tiptap/core'
 import { extensions } from '../extensions.ts'
 import express from 'express'
@@ -10,17 +11,11 @@ import { Document, User } from './models.ts'
 export const api = express.Router()
 api.use(express.json({ limit: '1mb' }))
 
-api.get('/users', async (_, res) => {
-  res.json(await User.find().select('name email').sort({ name: 1 }))
-})
+api.use(auth)
 
-// shortcut: demo identity is selectable by anyone. Replace with a verified session before storing private data.
-api.use(async (req, res, next) => {
-  const id = req.get('X-User-Id')
-  if (!id || !/^[a-f0-9]{24}$/i.test(id) || !await User.exists({ _id: id })) {
-    return res.status(401).json({ error: 'Choose a demo user.' })
-  }
-  res.locals.userId = id.toLowerCase()
+const objectId = /^[a-f0-9]{24}$/i
+api.param('id', (_, res, next, id) => {
+  if (!objectId.test(id)) return res.status(400).json({ error: 'Invalid document ID.' })
   next()
 })
 
@@ -39,7 +34,6 @@ api.get('/documents', async (_, res) => {
 })
 
 api.get('/documents/:id', async (req, res) => {
-  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(400).json({ error: 'Invalid document ID.' })
   const doc = await Document.findOne({ _id: req.params.id, ...visibleTo(res.locals.userId) })
     .select('title content version ownerId collaborators').lean()
   if (!doc) return res.status(404).json({ error: 'Document unavailable.' })
@@ -49,26 +43,29 @@ api.get('/documents/:id', async (req, res) => {
 })
 
 const share = z.strictObject({
-  userId: z.string().regex(/^[a-f0-9]{24}$/i).toLowerCase(),
+  userId: z.string().regex(objectId).toLowerCase(),
   role: z.enum(['viewer', 'editor'])
 })
 
-const shares = express.Router({ mergeParams: true })
-api.use('/documents/:id/shares', shares)
-shares.use(async (req, res, next) => {
-  const { id } = req.params as { id: string }
-  if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(400).json({ error: 'Invalid document ID.' })
-  const owner = { _id: id, ownerId: res.locals.userId }
-  const doc = await Document.findOne(owner).select('collaborators')
-  if (!doc) return res.status(403).json({ error: 'Only the owner can manage sharing.' })
-  res.locals.owner = owner
-  res.locals.collaborators = doc.collaborators
+const shares = '/documents/:id/shares'
+api.use(shares, (req, res, next) => {
+  res.locals.owner = { _id: req.params.id, ownerId: res.locals.userId }
   next()
 })
 
-shares.get('/', (_, res) => res.json(res.locals.collaborators))
+api.get(shares, async (_, res) => {
+  const doc = await Document.findOne(res.locals.owner).select('collaborators').lean()
+  if (!doc) return res.status(403).json({ error: 'Only the owner can manage sharing.' })
+  res.json(doc.collaborators)
+})
 
-shares.post('/', async (req, res) => {
+// A failed conditional write can mean either lost access or stale sharing state.
+async function shareFailure(res: express.Response, status: number, error: string) {
+  if (!await Document.exists(res.locals.owner)) return res.status(403).json({ error: 'Only the owner can manage sharing.' })
+  res.status(status).json({ error })
+}
+
+api.post(shares, async (req, res) => {
   const input = share.safeParse(req.body)
   if (!input.success || input.data.userId === res.locals.userId) {
     return res.status(400).json({ error: 'Choose another user and a valid role.' })
@@ -78,16 +75,16 @@ shares.post('/', async (req, res) => {
   const doc = await Document.findOneAndUpdate(
     { ...res.locals.owner, 'collaborators.userId': { $ne: userId } },
     { $push: { collaborators: input.data } }, { returnDocument: 'after' }
-  ).select('collaborators')
-  if (!doc) return res.status(409).json({ error: 'Already shared. Reopen sharing to refresh.' })
+  ).select('collaborators').lean()
+  if (!doc) return shareFailure(res, 409, 'Already shared. Reopen sharing to refresh.')
   res.status(201).json(doc.collaborators)
 })
 
-shares.route('/:userId').patch(changeAccess).delete(changeAccess)
+api.route(shares + '/:userId').patch(changeAccess).delete(changeAccess)
 
 async function changeAccess(req: express.Request, res: express.Response) {
   const userId = req.params.userId
-  if (typeof userId !== 'string' || !/^[a-f0-9]{24}$/i.test(userId)) {
+  if (typeof userId !== 'string' || !objectId.test(userId)) {
     return res.status(400).json({ error: 'Invalid user.' })
   }
   const remove = req.method === 'DELETE'
@@ -97,21 +94,23 @@ async function changeAccess(req: express.Request, res: express.Response) {
     { ...res.locals.owner, 'collaborators.userId': userId },
     remove ? { $pull: { collaborators: { userId } } } : { $set: { 'collaborators.$.role': role.data } },
     { returnDocument: 'after' }
-  ).select('collaborators')
-  if (!doc) return res.status(404).json({ error: 'Access changed. Reopen sharing to refresh.' })
+  ).select('collaborators').lean()
+  if (!doc) return shareFailure(res, 404, 'Access changed. Reopen sharing to refresh.')
   res.json(doc.collaborators)
 }
 
 const schema = getSchema(extensions)
+const documentTitle = z.string().trim().min(1).max(150)
+const create = z.strictObject({ title: documentTitle.default('Untitled document') })
 const edit = z.strictObject({
-  title: z.string().trim().min(1).max(150).optional(),
+  title: documentTitle.optional(),
   version: z.number().int().positive(),
   content: z.object({ type: z.literal('doc') }).passthrough().optional()
 }).refine(data => data.title !== undefined || data.content !== undefined)
 
 api.patch('/documents/:id', async (req, res) => {
   const parsed = edit.safeParse(req.body)
-  if (!parsed.success || !/^[a-f0-9]{24}$/i.test(req.params.id)) {
+  if (!parsed.success) {
     return res.status(400).json({ error: 'Invalid document or title.' })
   }
   const { title, version } = parsed.data
@@ -173,7 +172,7 @@ api.post('/documents', readUpload, async (req, res) => {
         : { type: 'paragraph' })
     }
   } else {
-    const result = z.strictObject({ title: z.string().trim().min(1).max(150).default('Untitled document') }).safeParse(req.body)
+    const result = create.safeParse(req.body)
     if (!result.success) return res.status(400).json({ error: 'Provide only a title of 1–150 characters.' })
     title = result.data.title
   }
