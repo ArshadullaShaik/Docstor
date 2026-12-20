@@ -44,6 +44,15 @@ Try [notes.docx](server/fixtures/notes.docx). Empty, encrypted or unreadable fil
 
 ## Editing
 
-Click a document to rename it or edit its body. TipTap supports bold, italic, underline, headings, bullet and numbered lists, undo and redo. Save manually or pause typing for 800 ms. Wait for **Saved** before leaving.
+Click a document to rename it or edit its body. TipTap supports bold, italic, underline, headings, bullet and numbered lists, undo and redo. Save manually or pause typing for five seconds. Continuous edits trigger a checkpoint after 30 seconds. Unchanged drafts skip the request. Renames send only the title and version. Body edits still send the complete editor JSON. A failed save pauses automatic retries until you select Retry. Wait for **Saved** before leaving.
 
-PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version in one conditional update. If another tab saves first, copy your unsaved draft before reopening the latest version. Saves have a 1 MB JSON limit. Sharing controls are pending.
+PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version in one conditional update. If another tab saves first, copy your unsaved draft before reopening the latest version. Saves have a 1 MB JSON limit.
+
+## Review sharing
+
+1. As Alex, open a document and select **Share**. Set Maya to **Editor** and Sam to **Viewer**. Each selection saves immediately.
+2. Select **Done**, then **All documents**. Switch to Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
+3. Switch to Sam. The same document opens read-only. Only Alex can manage access.
+4. As Alex, choose **Remove access** for Maya. Her next list refresh hides the document. Any new read or save is denied, even from an already open editor. Previously loaded text remains visible until closed.
+
+Sharing uses the embedded collaborators array. Owner checks apply to every sharing change. Content saves require the selected user to be the owner or have their own editor grant. Identity selection is simulated and anyone can select Alex. Changes across tabs appear on refresh or reopen.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { fileExtension, formats } from '../formats.ts'
 import './style.css'
@@ -7,7 +7,7 @@ type User = { _id: string, name: string }
 type Summary = { id: string, title: string, role: string, updatedAt: string }
 
 import { request } from './request'
-import { DocumentEditor } from './DocumentEditor'
+const DocumentEditor = lazy(async () => ({ default: (await import('./DocumentEditor')).DocumentEditor }))
 
 function Library({ userId, open }: { userId: string, open: (doc: Summary) => void }) {
   const [docs, setDocs] = useState<Summary[]>()
@@ -106,7 +106,7 @@ function App() {
         </label>}
       </div>
     </header>
-    {doc ? <DocumentEditor id={doc.id} userId={current._id} readOnly={doc.role === 'viewer'} close={() => setDoc(undefined)} />
+    {doc ? <Suspense fallback={<p>Loading editor…</p>}><DocumentEditor id={doc.id} userId={current._id} users={users} close={() => setDoc(undefined)} /></Suspense>
       : <Library key={current._id} userId={current._id} open={setDoc} />}
   </>
 }

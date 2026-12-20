@@ -31,9 +31,9 @@ function visibleTo(id: string) {
 api.get('/documents', async (_, res) => {
   const id = res.locals.userId
   const docs = await Document.find(visibleTo(id))
-    .select('title updatedAt ownerId collaborators').sort({ updatedAt: -1 })
+    .select('title updatedAt ownerId collaborators').sort({ updatedAt: -1 }).lean()
   res.json(docs.map(doc => ({
-    id: doc.id, title: doc.title, updatedAt: doc.updatedAt,
+    id: doc._id, title: doc.title, updatedAt: doc.updatedAt,
     role: doc.ownerId.equals(id) ? 'owner' : doc.collaborators.find(c => c.userId.equals(id))?.role
   })))
 })
@@ -41,17 +41,73 @@ api.get('/documents', async (_, res) => {
 api.get('/documents/:id', async (req, res) => {
   if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(400).json({ error: 'Invalid document ID.' })
   const doc = await Document.findOne({ _id: req.params.id, ...visibleTo(res.locals.userId) })
-    .select('title content version')
+    .select('title content version ownerId collaborators').lean()
   if (!doc) return res.status(404).json({ error: 'Document unavailable.' })
-  res.json(doc)
+  const user = res.locals.userId
+  const role = doc.ownerId.equals(user) ? 'owner' : doc.collaborators.find(c => c.userId.equals(user))?.role
+  res.json({ _id: doc._id, title: doc.title, content: doc.content, version: doc.version, role })
 })
+
+const share = z.strictObject({
+  userId: z.string().regex(/^[a-f0-9]{24}$/i).toLowerCase(),
+  role: z.enum(['viewer', 'editor'])
+})
+
+const shares = express.Router({ mergeParams: true })
+api.use('/documents/:id/shares', shares)
+shares.use(async (req, res, next) => {
+  const { id } = req.params as { id: string }
+  if (!/^[a-f0-9]{24}$/i.test(id)) return res.status(400).json({ error: 'Invalid document ID.' })
+  const owner = { _id: id, ownerId: res.locals.userId }
+  const doc = await Document.findOne(owner).select('collaborators')
+  if (!doc) return res.status(403).json({ error: 'Only the owner can manage sharing.' })
+  res.locals.owner = owner
+  res.locals.collaborators = doc.collaborators
+  next()
+})
+
+shares.get('/', (_, res) => res.json(res.locals.collaborators))
+
+shares.post('/', async (req, res) => {
+  const input = share.safeParse(req.body)
+  if (!input.success || input.data.userId === res.locals.userId) {
+    return res.status(400).json({ error: 'Choose another user and a valid role.' })
+  }
+  const { userId } = input.data
+  if (!await User.exists({ _id: userId })) return res.status(404).json({ error: 'User unavailable.' })
+  const doc = await Document.findOneAndUpdate(
+    { ...res.locals.owner, 'collaborators.userId': { $ne: userId } },
+    { $push: { collaborators: input.data } }, { returnDocument: 'after' }
+  ).select('collaborators')
+  if (!doc) return res.status(409).json({ error: 'Already shared. Reopen sharing to refresh.' })
+  res.status(201).json(doc.collaborators)
+})
+
+shares.route('/:userId').patch(changeAccess).delete(changeAccess)
+
+async function changeAccess(req: express.Request, res: express.Response) {
+  const userId = req.params.userId
+  if (typeof userId !== 'string' || !/^[a-f0-9]{24}$/i.test(userId)) {
+    return res.status(400).json({ error: 'Invalid user.' })
+  }
+  const remove = req.method === 'DELETE'
+  const role = share.shape.role.safeParse(req.body?.role)
+  if (!remove && !role.success) return res.status(400).json({ error: 'Invalid role.' })
+  const doc = await Document.findOneAndUpdate(
+    { ...res.locals.owner, 'collaborators.userId': userId },
+    remove ? { $pull: { collaborators: { userId } } } : { $set: { 'collaborators.$.role': role.data } },
+    { returnDocument: 'after' }
+  ).select('collaborators')
+  if (!doc) return res.status(404).json({ error: 'Access changed. Reopen sharing to refresh.' })
+  res.json(doc.collaborators)
+}
 
 const schema = getSchema(extensions)
 const edit = z.strictObject({
-  title: z.string().trim().min(1).max(150),
+  title: z.string().trim().min(1).max(150).optional(),
   version: z.number().int().positive(),
-  content: z.object({ type: z.literal('doc') }).passthrough()
-})
+  content: z.object({ type: z.literal('doc') }).passthrough().optional()
+}).refine(data => data.title !== undefined || data.content !== undefined)
 
 api.patch('/documents/:id', async (req, res) => {
   const parsed = edit.safeParse(req.body)
@@ -59,25 +115,28 @@ api.patch('/documents/:id', async (req, res) => {
     return res.status(400).json({ error: 'Invalid document or title.' })
   }
   const { title, version } = parsed.data
-  let content
-  try {
-    const node = schema.nodeFromJSON(parsed.data.content)
-    node.check()
-    node.descendants(child => {
-      if (child.type.name === 'heading' && ![1, 2, 3].includes(child.attrs.level)) throw new Error('Invalid heading')
-    })
-    content = node.toJSON()
-  } catch {
-    return res.status(400).json({ error: 'Unsupported document structure.' })
+  const changes: { title?: string, content?: object } = {}
+  if (title !== undefined) changes.title = title
+  if (parsed.data.content) {
+    try {
+      const node = schema.nodeFromJSON(parsed.data.content)
+      node.check()
+      node.descendants(child => {
+        if (child.type.name === 'heading' && ![1, 2, 3].includes(child.attrs.level)) throw new Error('Invalid heading')
+      })
+      changes.content = node.toJSON()
+    } catch {
+      return res.status(400).json({ error: 'Unsupported document structure.' })
+    }
   }
   const userId = res.locals.userId
   const writable = {
     _id: req.params.id,
     $or: [{ ownerId: userId }, { collaborators: { $elemMatch: { userId, role: 'editor' } } }]
   }
-  const saved = await Document.findOneAndUpdate({ ...writable, version },
-    { $set: { title, content }, $inc: { version: 1 } }, { returnDocument: 'after' }).select('version')
-  if (saved) return res.json({ version: saved.version })
+  const saved = await Document.updateOne({ ...writable, version },
+    { $set: changes, $inc: { version: 1 } })
+  if (saved.matchedCount) return res.json({ version: version + 1 })
   if (!await Document.exists(writable)) return res.status(403).json({ error: 'Editing access unavailable.' })
   res.status(409).json({ error: 'Newer edits exist. Copy your draft before reopening.' })
 })

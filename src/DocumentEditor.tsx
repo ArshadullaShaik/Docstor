@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { Sharing, type Person } from './Sharing'
+import { saveDelay } from './autosave'
+import { useEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { extensions } from '../extensions'
 import { request } from './request'
@@ -32,19 +34,22 @@ function Toolbar({ editor }: { editor: Editor }) {
   </div>
 }
 
-type Props = { id: string, userId: string, readOnly: boolean, close: () => void }
+type Props = { id: string, userId: string, users: Person[], close: () => void }
 
-export function DocumentEditor({ id, userId, readOnly, close }: Props) {
+export function DocumentEditor({ id, userId, users, close }: Props) {
+  const [role, setRole] = useState('viewer')
+  const readOnly = role === 'viewer'
   const [title, setTitle] = useState('')
   const [version, setVersion] = useState(0)
-  const [change, setChange] = useState(0)
-  const [saved, setSaved] = useState(0)
+  const baseline = useRef<{ title: string, doc: Editor['state']['doc'] } | null>(null)
+  const [edits, setEdits] = useState<{ first: number, last: number } | null>(null)
+  const pending = useRef(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const dirty = change !== saved
+  const dirty = !!edits || saving
   function changed() {
-    setChange(n => n + 1)
-    setError('')
+    const now = performance.now()
+    setEdits(previous => ({ first: previous?.first ?? now, last: now }))
   }
   const editor = useEditor({
     extensions, editable: !readOnly, shouldRerenderOnTransaction: true,
@@ -58,6 +63,9 @@ export function DocumentEditor({ id, userId, readOnly, close }: Props) {
     request('documents/' + id, { headers: { 'X-User-Id': userId } }).then(doc => {
       if (!active) return
       editor.chain().setMeta('addToHistory', false).setContent(doc.content, { emitUpdate: false, errorOnInvalidContent: true }).run()
+      setRole(doc.role)
+      editor.setEditable(doc.role !== 'viewer', false)
+      baseline.current = { title: doc.title, doc: editor.state.doc }
       setTitle(doc.title)
       setVersion(doc.version)
     }).catch(err => setError(err.message))
@@ -65,30 +73,43 @@ export function DocumentEditor({ id, userId, readOnly, close }: Props) {
   }, [editor, id, userId])
 
   async function save() {
-    if (!editor || saving || !dirty || !title.trim()) return
-    setSaving(true)
+    const previous = baseline.current
+    if (!editor || !previous || pending.current || !edits || !title.trim()) return
+    const doc = editor.state.doc
+    const nextTitle = title.trim()
+    const rename = nextTitle !== previous.title
+    const rewrite = !doc.eq(previous.doc)
+    setEdits(null)
     setError('')
+    if (!rename && !rewrite) return
+    pending.current = true
+    setSaving(true)
     try {
       const result = await request('documents/' + id, {
         method: 'PATCH',
         headers: { 'X-User-Id': userId, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, version, content: editor.getJSON() })
+        body: JSON.stringify({
+          version,
+          title: rename ? nextTitle : undefined,
+          content: rewrite ? doc.toJSON() : undefined
+        })
       })
       setVersion(result.version)
-      // Edits made during this request still need another save.
-      setSaved(change)
+      baseline.current = { title: nextTitle, doc }
     } catch (err) {
+      setEdits(current => current ?? edits)
       setError(err instanceof Error ? err.message : 'Save failed.')
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
 
   useEffect(() => {
-    if (!dirty || saving || error || !title.trim()) return
-    const timer = window.setTimeout(save, 800)
+    if (!edits || saving || error || !title.trim()) return
+    const timer = window.setTimeout(save, saveDelay(edits.first, edits.last, performance.now()))
     return () => window.clearTimeout(timer)
-  }, [change, dirty, saving, error, title, version, editor])
+  }, [edits, saving, error, title, version, editor])
 
   useEffect(() => {
     if (!dirty) return
@@ -98,12 +119,13 @@ export function DocumentEditor({ id, userId, readOnly, close }: Props) {
   }, [dirty])
 
   return <main className="mx-auto max-w-4xl px-4 py-6">
-    <div className="mb-4 flex items-center gap-4 text-sm">
+    <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
       <button className="cursor-pointer font-medium text-indigo-700" disabled={saving}
         onClick={() => { if (!dirty || confirm('Discard unsaved changes?')) close() }}>All documents</button>
       <span role="status" className="ml-auto">{!version ? '' : readOnly ? 'View only' : saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
       {!readOnly && <button className="cursor-pointer rounded-md bg-indigo-700 px-4 py-2 text-white disabled:opacity-50"
         disabled={!dirty || saving || !title.trim()} onClick={save}>{error ? 'Retry' : 'Save'}</button>}
+      {role === 'owner' && <Sharing id={id} userId={userId} users={users} />}
     </div>
     {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
     {!version && !error && <p>Loading…</p>}

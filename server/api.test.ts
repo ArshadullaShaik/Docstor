@@ -1,3 +1,4 @@
+import { saveDelay } from '../src/autosave.ts'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,6 +7,13 @@ import express from 'express'
 import mongoose from 'mongoose'
 import { api } from './api.ts'
 import { seedUsers } from './models.ts'
+
+test('autosave waits for a pause and bounds the wait during continuous edits', () => {
+  assert.equal(saveDelay(0, 0, 0), 5000)
+  assert.equal(saveDelay(0, 4000, 5000), 4000)
+  assert.equal(saveDelay(0, 29000, 29000), 1000)
+  assert.equal(saveDelay(0, 31000, 31000), 0)
+})
 
 test('only the selected owner sees a new document and cannot assign it to another account', async t => {
   await mongoose.connect('mongodb://127.0.0.1:27019/docstor_test_' + crypto.randomUUID(), { serverSelectionTimeoutMS: 3000 })
@@ -20,7 +28,7 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   const address = server.address()
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
-  const [alex, maya] = await (await fetch(base + '/users')).json()
+  const [alex, maya, sam] = await (await fetch(base + '/users')).json()
   const docs = (user: string, body?: object) => fetch(base + '/documents', {
     headers: { 'X-User-Id': user, 'Content-Type': 'application/json' },
     method: body ? 'POST' : 'GET', body: JSON.stringify(body)
@@ -52,6 +60,52 @@ test('only the selected owner sees a new document and cannot assign it to anothe
     assert.equal(saved.title, 'Updated')
     assert.equal(saved.version, 2)
     assert.deepEqual(saved.content, content)
+  })
+
+  await t.test('partial saves keep untouched fields and reject empty changes', async () => {
+    const url = base + '/documents/' + list[0].id
+    const headers = { 'X-User-Id': alex._id, 'Content-Type': 'application/json' }
+    const read = async () => (await fetch(url, { headers })).json()
+    const patch = (data: object) => fetch(url, { headers, method: 'PATCH', body: JSON.stringify(data) })
+    const { content, version } = await read()
+    assert.equal((await patch({ version })).status, 400)
+    assert.equal((await patch({ version, title: 'Rename' })).status, 200)
+    assert.deepEqual((await read()).content, content)
+    const next = { type: 'doc', content: [{ type: 'paragraph' }] }
+    assert.equal((await patch({ version, content: next })).status, 409)
+    assert.equal((await patch({ version: version + 1, content: next })).status, 200)
+    assert.equal((await read()).title, 'Rename')
+    assert.deepEqual((await read()).content, next)
+  })
+
+  await t.test('only owners manage roles and revocation blocks an open editor', async () => {
+    const url = base + '/documents/' + list[0].id
+    const call = (user: string, path = '', method = 'GET', body?: object) => fetch(url + path, {
+      method, headers: { 'X-User-Id': user, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const grant = (userId: string, role: string) => call(alex._id, '/shares', 'POST', { userId, role })
+    const target = '/shares/' + maya._id
+    assert.equal((await grant(alex._id, 'viewer')).status, 400)
+    assert.equal((await grant(maya._id, 'owner')).status, 400)
+    assert.equal((await grant(maya._id, 'viewer')).status, 201)
+    assert.equal((await grant(maya._id, 'editor')).status, 409)
+    assert.equal((await grant(sam._id, 'editor')).status, 201)
+    assert.equal((await (await call(alex._id, '/shares')).json()).length, 2)
+    assert.equal((await (await docs(maya._id)).json())[0].role, 'viewer')
+    const { version, content } = await (await call(maya._id)).json()
+    const save = (v: number) => call(maya._id, '', 'PATCH', { title: 'Shared edit', version: v, content })
+    assert.equal((await save(version)).status, 403)
+    assert.equal((await call(alex._id, target, 'PATCH', { role: 'editor' })).status, 200)
+    assert.equal((await (await call(maya._id)).json()).role, 'editor')
+    assert.equal((await call(maya._id, target, 'DELETE')).status, 403)
+    assert.equal((await call(sam._id, target, 'PATCH', { role: 'viewer' })).status, 403)
+    assert.equal((await save(version)).status, 200)
+    assert.equal((await call(alex._id, target, 'DELETE')).status, 200)
+    assert.equal((await save(version + 1)).status, 403)
+    assert.equal((await call(maya._id)).status, 404)
+    assert.deepEqual(await (await docs(maya._id)).json(), [])
+    assert.equal((await call(sam._id)).status, 200)
   })
 
   await t.test('import preserves plain text and rejects invalid uploads without creating documents', async () => {
