@@ -6,7 +6,7 @@
 ## Where AI Materially Sped Up Work
 - **Scaffolding & boilerplate:** Setting up the Express + Mongoose + Vite + TypeScript single-repo setup and TipTap schema/extensions (`extensions.ts`).
 - **Format handling:** Writing the streaming `.docx` XML text extractor (`server/docx.ts`) with `yauzl` + `saxes` and the client-side `.docx` exporter (`src/exportWord.ts`).
-- **Integration test suite:** Authoring `node:test` cases (`server/api.test.ts`, `server/export.test.ts`) covering ownership, sharing roles, revocation, partial saves, version conflicts, import validation, and Word export round-tripping.
+- **Integration test suite:** Authoring `node:test` cases (`server/api.test.ts`, `server/export.test.ts`) covering signup/login, ownership, sharing roles, revocation, deletion, partial saves, version conflicts, SSE presence/comments, import validation, and Word export round-tripping.
 
 ## What AI-Generated Output Was Changed or Rejected
 - **Database choice:** Rejected the initial SQL/Cloudflare D1 proposal in favor of MongoDB so TipTap JSON, collaborators, and version checks could be updated atomically in one document.

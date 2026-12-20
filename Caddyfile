@@ -1,0 +1,5 @@
+{$SITE_ADDRESS::80} {
+	reverse_proxy app:3000 {
+		flush_interval -1
+	}
+}

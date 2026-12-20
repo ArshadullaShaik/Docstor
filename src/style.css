@@ -120,7 +120,7 @@ h1 input:focus {background:var(--soft)}
 .scrim {display:none!important}
 .dismiss {position:fixed;inset:0;z-index:19; width:100%;height:100%}
 .empty {padding:48px;max-width:640px;width:100%;margin:0 auto}
-@media(max-width:1079px){.comments{position:fixed;right:0;top:48px;bottom:0;z-index:8;box-shadow:-6px 6px 20px #37352f12}.avatars{display:none}.canvas{padding:36px 24px}.tools{top:-32px}}
+@media(max-width:1079px){.comments{position:fixed;right:0;top:48px;bottom:0;z-index:8;box-shadow:-6px 6px 20px #37352f12}.canvas{padding:36px 24px}.tools{top:-32px}}
 @media(max-width:900px){.sidebar{position:fixed;inset:0 auto 0 0;z-index:12}.scrim{display:block!important;position:fixed;inset:0;background:#37352f33;z-index:11}}
 @media(max-width:680px){header{padding:0 8px;gap:4px}.actions{gap:5px}header nav>*:not(strong),.save span:last-child{display:none}.canvas{padding:24px 16px}.tools{top:-20px}h1{font-size:24px}.page-actions{gap:6px}.tiptap table{font-size:12px}.tiptap td,.tiptap th{padding:6px}.page-actions button{font-size:11px}.comments{width:min(300px,100vw)}}
 .workspace .actions>button[class*="bg-"]:hover {background:#37352f;opacity:.9}

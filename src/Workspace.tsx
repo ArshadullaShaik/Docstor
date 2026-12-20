@@ -151,6 +151,7 @@ export function Workspace({ current, users, logout }: Props) {
       {active ? <Suspense fallback={<p className="p-6">Opening…</p>}>
         <DocumentEditor key={active} id={active} users={users} userId={current._id} guard={guard} toggle={toggle}
           browse={browse} trash={() => trash(active)}
+          onCopy={doc => { setDocs(prev => [doc, ...prev]); setActive(doc.id) }}
           rename={title => setDocs(prev => prev.map(d => d.id === active ? {...d,title} : d))}/>
       </Suspense> : <>
         <header><button aria-label="Toggle sidebar" onClick={toggle}><Icon name="dock_to_right"/></button>Documents</header>

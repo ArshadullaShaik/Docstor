@@ -66,6 +66,12 @@ test('only the selected owner sees a new document and cannot assign it to anothe
     })
     assert.equal((await patch(maya._id, content)).status, 403)
     assert.equal((await patch(alex._id, { type: 'doc', content: [{ type: 'script' }] })).status, 400)
+    assert.equal((await docs(alex._id, { title: 'Bad copy', content: { type: 'doc', content: [{ type: 'script' }] } })).status, 400)
+    const copy = await docs(alex._id, { title: 'Draft (copy)', content })
+    assert.equal(copy.status, 201)
+    const copyId = (await copy.json()).id
+    assert.deepEqual((await (await fetch(base + '/documents/' + copyId, { headers: { Authorization: bearer(alex._id) } })).json()).content, content)
+    assert.equal((await fetch(base + '/documents/' + copyId, { method: 'DELETE', headers: { Authorization: bearer(alex._id) } })).status, 200)
     assert.equal((await patch(alex._id, content)).status, 200)
     assert.equal((await patch(alex._id, content)).status, 409)
     const saved = await (await fetch(url, { headers: { Authorization: bearer(alex._id) } })).json()
@@ -198,22 +204,29 @@ test('only the selected owner sees a new document and cannot assign it to anothe
     const reader = stream.body!.getReader()
     const decoder = new TextDecoder()
 
-    // Trigger Maya typing
+    // Trigger Maya typing and post a comment
     assert.equal((await fetch(docUrl + '/presence', {
       method: 'POST', headers: { Authorization: bearer(maya._id), 'Content-Type': 'application/json' },
       body: JSON.stringify({ typing: true })
     })).status, 200)
+    assert.equal((await fetch(docUrl + '/comments', {
+      method: 'POST', headers: { Authorization: bearer(maya._id), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Live note' })
+    })).status, 200)
 
     let sawMayaTyping = false
+    let sawLiveComment = false
     let buf = ''
-    while (!sawMayaTyping) {
+    while (!sawMayaTyping || !sawLiveComment) {
       const { done, value } = await reader.read()
       if (done) break
       buf += decoder.decode(value, { stream: true })
       if (buf.includes('"name":"Maya"') && buf.includes('"typing":true')) sawMayaTyping = true
+      if (buf.includes('event: comments') && buf.includes('Live note')) sawLiveComment = true
     }
     ac.abort()
     assert.ok(sawMayaTyping)
+    assert.ok(sawLiveComment)
   })
   assert.equal((await fetch(base + '/logout', { method: 'POST', headers: { Authorization: bearer(alex._id) } })).status, 200)
   assert.equal((await docs(alex._id)).status, 401)

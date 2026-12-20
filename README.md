@@ -8,7 +8,7 @@ Create, import, edit and share documents with three demo accounts. Use sample da
 | Maya | maya@example.com | Maya-demo-42 |
 | Sam | sam@example.com | Sam-demo-42 |
 
-Sign out under Acme Workspace or use separate fresh tabs for each account. Each tab keeps a bearer token in sessionStorage. MongoDB stores the token digest and an eight-hour expiration. Signing out revokes the token. The fixed demo passwords can be overridden using ALEX_PASSWORD, MAYA_PASSWORD and SAM_PASSWORD in .env. There is no registration, password recovery or production identity provider.
+Sign out under Docstor or use separate fresh tabs for each account. Each tab keeps a bearer token in sessionStorage. MongoDB stores the token digest and an eight-hour expiration. Signing out revokes the token. You can also create new accounts via the **Sign up** toggle (`POST /api/v1/signup`, hashed with Node `crypto.scrypt`). The fixed demo passwords can be overridden using ALEX_PASSWORD, MAYA_PASSWORD and SAM_PASSWORD in .env.
 
 ## Run locally
 
@@ -32,6 +32,18 @@ Open http://127.0.0.1:3000. The server seeds three users on startup. For a dedic
 - `npm run build` type-checks the project and builds the browser bundle.
 - `npm start` serves the built bundle and API with Node.
 
+## Deploy on UpCloud (Docker Compose + Caddy)
+
+On an UpCloud Ubuntu 24.04 server (ports `80` and `443` open in the UpCloud firewall):
+
+```sh
+curl -fsSL https://get.docker.com | sh
+git clone <your-repo-url> docstor && cd docstor
+docker compose up -d --build
+```
+
+Open `http://<UPCLOUD_VM_IP>`. To enable automatic HTTPS with a domain pointing at the VM, run `echo 'SITE_ADDRESS=docstor.yourdomain.com' > .env && docker compose up -d`.
+
 ## Trace a create request
 
 1. In src/main.tsx, Library sends a title and the tab's session token to POST /api/v1/documents.
@@ -52,14 +64,14 @@ Try [notes.docx](server/fixtures/notes.docx). Empty, encrypted or unreadable fil
 
 ## Editing
 
-Click a document to rename it or edit its body. TipTap supports bold, italic, underline, headings, bullet and numbered lists, undo and redo. Save manually or pause typing for five seconds. Continuous edits trigger a checkpoint after 30 seconds. Unchanged drafts skip the request. Renames send only the title and version. Body edits still send the complete editor JSON. A failed save pauses automatic retries until you select Retry. Wait for **Saved** before leaving.
+Click a document to rename it or edit its body. Use the block bar above the editor for headings, lists, checklists, callouts, tables, undo, and redo; select text to reveal the inline formatting toolbar (bold, italic, underline, code, link, comment, color). Save manually or pause typing for five seconds. Continuous edits trigger a checkpoint after 30 seconds. Unchanged drafts skip the request. Renames send only the title and version. Body edits still send the complete editor JSON. A failed save pauses automatic retries until you select Retry. Wait for **Saved** before leaving.
 
-PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version in one conditional update. If another tab saves first, copy your unsaved draft before reopening the latest version. Saves have a 1 MB JSON limit.
+PATCH /api/v1/documents/:id validates TipTap JSON and checks access and version in one conditional update. If another tab saves first, you get a `409 Conflict` alert with **Save as copy** and **Reload latest** actions. Saves have a 1 MB JSON limit. Use the delete icon next to a document in the sidebar to permanently delete owned documents (`DELETE /api/v1/documents/:id`) or hide shared documents locally.
 
 ## Review sharing
 
 1. As Alex, open a document and select **Share**. Set Maya to **Editor** and Sam to **Viewer**. Each selection saves immediately.
-2. Select **Done**, then **Acme Workspace**. Sign out, sign in as Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
+2. Select **Done**, then **Docstor**. Sign out, sign in as Maya and open the row marked **Shared · editor**. Edit and wait for **Saved**.
 3. Sign out and sign in as Sam. The same document opens read-only. Only Alex can manage access.
 4. As Alex, choose **Remove access** for Maya. Her next list refresh hides the document. Any new read or save is denied, even from an already open editor. Previously loaded text remains visible until closed.
 
@@ -71,6 +83,6 @@ Select **Export .docx** in the editor’s three-dot menu. Anyone with the docume
 
 ## Workspace
 
-Alex opens the editable Q4 Product Roadmap example. The initial selection and Alex label illustrate the supplied design. They do not indicate live presence. The initials in the header represent workspace members. Owners and editors can add, reply to and resolve document comments. Press Enter to send a reply. Changes from other users appear on reopen.
+Header avatars show collaborators currently viewing the document in real time, pulsing while someone types (`GET/POST /api/v1/documents/:id/presence` via SSE). Owners and editors can add, reply to, and resolve document comments, which stream live across open tabs. Press Enter to send a reply.
 
-Use the three-dot menu for headings, lists, tables and export. The search shortcut is Ctrl+K or Command+K. Favorites and trash stay local to the account on this browser. Page icons and covers are browser preferences. Trash hides a page without deleting it from MongoDB. Word export flattens table rows to text.
+Use the three-dot menu for import, `.docx` export, account settings, and local trash. The search shortcut is Ctrl+K or Command+K. Favorites and trash stay local to the account on this browser. Page icons and covers are browser preferences. Trash hides a page without deleting it from MongoDB. Word export flattens table rows to text.

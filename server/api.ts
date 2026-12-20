@@ -46,16 +46,21 @@ api.get('/documents/:id', async (req, res) => {
 type PresenceEntry = { name: string, typingUntil: number, timer?: ReturnType<typeof setTimeout>, clients: Set<express.Response> }
 const presence = new Map<string, Map<string, PresenceEntry>>()
 
+function sendToRoom(docId: string, chunk: string) {
+  const room = presence.get(docId)
+  if (!room) return
+  for (const entry of room.values()) {
+    for (const client of entry.clients) client.write(chunk)
+  }
+}
+
 function broadcastPresence(docId: string) {
   const room = presence.get(docId)
   if (!room) return
   const now = Date.now()
-  const payload = 'data: ' + JSON.stringify([...room.entries()].map(([userId, entry]) => ({
+  sendToRoom(docId, 'data: ' + JSON.stringify([...room.entries()].map(([userId, entry]) => ({
     userId, name: entry.name, typing: entry.typingUntil > now
-  }))) + '\n\n'
-  for (const entry of room.values()) {
-    for (const client of entry.clients) client.write(payload)
-  }
+  }))) + '\n\n')
 }
 
 api.get('/documents/:id/presence', async (req, res) => {
@@ -136,6 +141,7 @@ api.post('/documents/:id/comments', async (req, res) => {
     : text ? { $push: { 'comments.$.replies': { text, author } } }
     : { $set: { 'comments.$.resolved': resolved } }, { returnDocument: 'after' }).select('comments')
   if (!doc) return res.status(403).json({ error: 'Cannot update this thread.' })
+  sendToRoom(req.params.id, 'event: comments\ndata: ' + JSON.stringify(doc.comments) + '\n\n')
   res.json(doc.comments)
 })
 
@@ -202,12 +208,22 @@ async function changeAccess(req: express.Request, res: express.Response) {
 
 const schema = getSchema(extensions)
 const documentTitle = z.string().trim().min(1).max(150)
-const create = z.strictObject({ title: documentTitle.default('Untitled document') })
+const docContent = z.object({ type: z.literal('doc') }).passthrough()
+const create = z.strictObject({ title: documentTitle.default('Untitled document'), content: docContent.optional() })
 const edit = z.strictObject({
   title: documentTitle.optional(),
   version: z.number().int().positive(),
-  content: z.object({ type: z.literal('doc') }).passthrough().optional()
+  content: docContent.optional()
 }).refine(data => data.title !== undefined || data.content !== undefined)
+
+function parseContent(raw: unknown) {
+  const node = schema.nodeFromJSON(raw)
+  node.check()
+  node.descendants(child => {
+    if (child.type.name === 'heading' && ![1, 2, 3].includes(child.attrs.level)) throw new Error('Invalid heading')
+  })
+  return node.toJSON()
+}
 
 api.patch('/documents/:id', async (req, res) => {
   const parsed = edit.safeParse(req.body)
@@ -219,12 +235,7 @@ api.patch('/documents/:id', async (req, res) => {
   if (title !== undefined) changes.title = title
   if (parsed.data.content) {
     try {
-      const node = schema.nodeFromJSON(parsed.data.content)
-      node.check()
-      node.descendants(child => {
-        if (child.type.name === 'heading' && ![1, 2, 3].includes(child.attrs.level)) throw new Error('Invalid heading')
-      })
-      changes.content = node.toJSON()
+      changes.content = parseContent(parsed.data.content)
     } catch {
       return res.status(400).json({ error: 'Unsupported document structure.' })
     }
@@ -279,6 +290,13 @@ api.post('/documents', readUpload, async (req, res) => {
     const result = create.safeParse(req.body)
     if (!result.success) return res.status(400).json({ error: 'Provide only a title of 1–150 characters.' })
     title = result.data.title
+    if (result.data.content) {
+      try {
+        content = parseContent(result.data.content)
+      } catch {
+        return res.status(400).json({ error: 'Unsupported document structure.' })
+      }
+    }
   }
   const doc = await Document.create({ title, content, ownerId: res.locals.userId })
   res.status(201).json({ id: doc.id, title: doc.title, updatedAt: doc.updatedAt, role: 'owner' })

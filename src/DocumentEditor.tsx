@@ -55,9 +55,9 @@ function BlockBar({ editor }: { editor: Editor }) {
 }
 
 type ActiveMember = { userId: string, name: string, typing: boolean }
-type Props = { id:string, userId:string, users:Person[], guard: React.RefObject<() => boolean>, toggle:()=>void, browse:(name:string)=>void, trash:()=>void, rename:(title:string)=>void }
+type Props = { id:string, userId:string, users:Person[], guard: React.RefObject<() => boolean>, toggle:()=>void, browse:(name:string)=>void, trash:()=>void, rename:(title:string)=>void, onCopy:(doc:{ id:string, title:string, role:string })=>void }
 
-export default function DocumentEditor({ id,userId,users,guard,toggle,browse,trash,rename }: Props) {
+export default function DocumentEditor({ id,userId,users,guard,toggle,browse,trash,rename,onCopy }: Props) {
   const [comments,setComments] = useState<Thread[]>([])
   const [activeMembers, setActiveMembers] = useState<ActiveMember[]>([])
   const lastTypingPing = useRef(0)
@@ -80,11 +80,14 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
   const pending = useRef(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
   const dirty = !!edits || saving
+  const canEditRef = useRef(false)
+  canEditRef.current = !readOnly
   function changed() {
     const now = performance.now()
     setEdits(previous => ({ first: previous?.first ?? now, last: now }))
-    if (!readOnly && now - lastTypingPing.current > 1500) {
+    if (canEditRef.current && now - lastTypingPing.current > 1500) {
       lastTypingPing.current = now
       void request('documents/' + id + '/presence', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ typing: true })
@@ -97,11 +100,11 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
     onUpdate: changed
   })
 
-  useEffect(() => {
+  async function load(isActive = () => true) {
     if (!editor) return
-    let active = true
-    request('documents/' + id).then(doc => {
-      if (!active) return
+    try {
+      const doc = await request('documents/' + id)
+      if (!isActive()) return
       editor.chain().setMeta('addToHistory', false).setContent(doc.content, { emitUpdate: false, errorOnInvalidContent: true }).run()
       setComments(doc.comments || [])
       setRole(doc.role)
@@ -109,7 +112,18 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
       baseline.current = { title: doc.title, doc: editor.state.doc }
       setTitle(doc.title)
       setVersion(doc.version)
-    }).catch(err => setError(err.message))
+      setEdits(null)
+      setError('')
+      setConflict(false)
+    } catch (err) {
+      if (isActive()) setError(err instanceof Error ? err.message : 'Could not open document.')
+    }
+  }
+
+  useEffect(() => {
+    if (!editor) return
+    let active = true
+    void load(() => active)
     return () => { active = false }
   }, [editor, id])
 
@@ -132,8 +146,12 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
           const events = buffer.split('\n\n')
           buffer = events.pop() ?? ''
           for (const event of events) {
-            const line = event.split('\n').find(l => l.startsWith('data: '))
-            if (line) setActiveMembers(JSON.parse(line.slice(6)))
+            const lines = event.split('\n')
+            const kind = lines.find(l => l.startsWith('event: '))?.slice(7)
+            const line = lines.find(l => l.startsWith('data: '))
+            if (!line) continue
+            if (kind === 'comments') setComments(JSON.parse(line.slice(6)))
+            else setActiveMembers(JSON.parse(line.slice(6)))
           }
         }
       } catch {
@@ -189,11 +207,34 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
       rename(nextTitle)
       setVersion(result.version)
       baseline.current = { title: nextTitle, doc }
+      setConflict(false)
     } catch (err) {
       setEdits(current => current ?? edits)
+      setConflict((err as { status?: number })?.status === 409)
       setError(err instanceof Error ? err.message : 'Save failed.')
     } finally {
       pending.current = false
+      setSaving(false)
+    }
+  }
+
+  async function saveCopy() {
+    if (!editor || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const copyTitle = (title.trim() || 'Untitled document').slice(0, 143) + ' (copy)'
+      const created = await request('documents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: copyTitle, content: editor.getJSON() })
+      })
+      setEdits(null)
+      setConflict(false)
+      onCopy(created)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save copy.')
+    } finally {
       setSaving(false)
     }
   }
@@ -251,7 +292,13 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
     </header>
     <div className="body">
       <main className="canvas"><article>
-        {(error || exportError) && <p role="alert">{error || exportError}</p>}
+        {(error || exportError) && <div className="mb-3 flex flex-wrap items-center gap-2" role="alert">
+          <span>{error || exportError}</span>
+          {conflict && <>
+            <button className="primary" disabled={saving} onClick={() => void saveCopy()}>Save as copy</button>
+            <button className="border border-slate-300 px-3 py-1" disabled={saving} onClick={() => void load()}>Reload latest</button>
+          </>}
+        </div>}
         {version > 0 && editor && <>
           {cover && <div className="cover"/>}
           <div className="page-actions">
