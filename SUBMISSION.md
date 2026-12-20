@@ -6,7 +6,7 @@
 - `ARCHITECTURE.md` — System design, tradeoffs, and scope cuts
 - `AI_WORKFLOW.md` — AI tools used, rejected/modified outputs, and verification
 - `SUBMISSION.md` — This submission inventory
-- `LIVE_URL.txt` — Live deployment URL (to be filled after deployment)
+- `LIVE_URL.txt` — Live deployment URL (`http://13.235.16.18`)
 - `WALKTHROUGH_URL.txt` — 3–5 minute walkthrough video URL (to be filled after recording)
 
 ## Demo Credentials
@@ -23,5 +23,5 @@
 4. Production build & start: `npm run build && npm start`
 
 ## Status Summary
-- **Working:** Seeded login + lightweight signup, document CRUD + owner delete, TipTap rich-text editing (visible block/history bar + selection-only inline toolbar), 5s/30s autosave with OCC `409` conflict protection (**Save as copy** / **Reload latest**), `.txt`/`.md`/`.markdown`/`.csv`/`.docx` import, `.docx` export, owner/editor/viewer sharing + revocation, real-time typing/comments via SSE, and 12 automated tests.
-- **Incomplete / Pending User Action:** Live cloud deployment (`LIVE_URL.txt`), 3–5 min walkthrough video (`WALKTHROUGH_URL.txt`), and manual browser click-through (headless Chrome DevTools was unavailable in this environment).
+- **Working:** Seeded login + lightweight signup, document CRUD + owner delete, TipTap rich-text editing (visible block/history bar + selection-only inline toolbar), 5s/30s autosave with OCC `409` conflict protection (**Save as copy** / **Reload latest**), `.txt`/`.md`/`.markdown`/`.csv`/`.docx` import, `.docx` export, owner/editor/viewer sharing + revocation, real-time typing/comments via SSE, 12 automated tests, and live deployment at `http://13.235.16.18`.
+- **Incomplete / Pending User Action:** 3–5 min walkthrough video (`WALKTHROUGH_URL.txt`).
