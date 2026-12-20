@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { fileExtension, formats } from '../formats.ts'
 import './style.css'
 
 type User = { _id: string, name: string }
@@ -12,10 +13,25 @@ async function request(path: string, options?: RequestInit) {
   return data
 }
 
+type Paragraph = { content?: { text: string }[] }
+
+function Preview({ id, userId }: { id: string, userId: string }) {
+  const [text, setText] = useState<string>()
+  useEffect(() => {
+    request('documents/' + id, { headers: { 'X-User-Id': userId } })
+      .then(doc => setText(doc.content.content.map((p: Paragraph) => p.content?.[0].text ?? '').join('\n')))
+      .catch(err => setText(err.message))
+  }, [id, userId])
+  return <div className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere px-5 pb-5 text-slate-700">
+    {text === undefined ? 'Loading…' : text || 'Empty document'}
+  </div>
+}
+
 function Library({ userId }: { userId: string }) {
   const [docs, setDocs] = useState<Summary[]>()
   const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState('')
+  const [open, setOpen] = useState('')
   const [title, setTitle] = useState('')
 
   useEffect(() => {
@@ -23,22 +39,30 @@ function Library({ userId }: { userId: string }) {
       .then(setDocs).catch(err => setError(err.message))
   }, [userId])
 
-  async function create() {
+  async function create(file?: File) {
     if (!docs || saving) return
-    setSaving(true)
+    setSaving(file ? 'import' : 'new')
     setError('')
     try {
-      const doc = await request('documents', {
+      const ext = file && fileExtension(file.name)
+      if (file && !ext) throw new Error('Choose a supported document format.')
+      if (file && file.size > (ext === '.docx' ? 2097152 : 102400)) {
+        throw new Error('Maximum size is 2 MB for Word or 100 KB for text files.')
+      }
+      if (file && !file.size) throw new Error('The file is empty.')
+      const path = file ? 'documents?filename=' + encodeURIComponent(file.name) : 'documents'
+      const doc = await request(path, {
         method: 'POST',
-        headers: { 'X-User-Id': userId, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title.trim() || undefined })
+        headers: { 'X-User-Id': userId, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+        body: file ?? JSON.stringify({ title: title.trim() || undefined })
       })
       setDocs([doc, ...docs])
-      setTitle('')
+      if (file) setOpen(doc.id)
+      else setTitle('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create document.')
     } finally {
-      setSaving(false)
+      setSaving('')
     }
   }
 
@@ -46,20 +70,37 @@ function Library({ userId }: { userId: string }) {
     <h1 className="text-3xl font-semibold tracking-tight">Documents</h1>
     <form className="my-7 flex flex-wrap gap-3" onSubmit={e => { e.preventDefault(); void create() }}>
       <input aria-label="New document title" placeholder="Untitled document" maxLength={150}
-        value={title} onChange={e => setTitle(e.target.value)} disabled={saving}
+        value={title} onChange={e => setTitle(e.target.value)} disabled={!!saving}
         className="min-w-0 flex-auto rounded-lg border border-slate-300 bg-white px-4 py-3" />
-      <button disabled={!docs || saving} className="cursor-pointer rounded-lg bg-indigo-700 px-5 py-3 font-medium text-white hover:bg-indigo-800 disabled:opacity-50">
-        {saving ? 'Creating…' : '+ New document'}
+      <button disabled={!docs || !!saving} className="cursor-pointer rounded-lg bg-indigo-700 px-5 py-3 font-medium text-white hover:bg-indigo-800 disabled:opacity-50">
+        {saving === 'new' ? 'Creating…' : '+ New document'}
       </button>
     </form>
+    <div className="mb-6 flex flex-wrap items-center gap-3">
+      <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium hover:bg-slate-100 focus-within:ring-2">
+        {saving === 'import' ? 'Importing…' : 'Import file'}
+        <input type="file" accept={formats.join(',')} className="sr-only" disabled={!docs || !!saving}
+          aria-describedby="file-types" onChange={e => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) void create(file)
+          }} />
+      </label>
+      <span id="file-types" className="text-sm text-slate-600">UTF-8 .txt, .md, .markdown, .csv · 100 KB<br />.docx · 2 MB · Text only, up to 100 KB extracted</span>
+    </div>
     {error && <p role="alert" className="mb-4 text-red-700">{error}</p>}
     {!docs && !error && <p>Loading documents…</p>}
     <ul className="divide-y divide-slate-200 rounded-xl bg-white shadow-sm">
       {docs?.length === 0 && <li className="p-12 text-center text-slate-600">Your first document will appear here.</li>}
-      {docs?.map(doc => <li key={doc.id} className="flex items-center gap-4 p-5">
+      {docs?.map(doc => <li key={doc.id}>
+        <button className="flex w-full cursor-pointer items-center gap-4 p-5 text-left hover:text-indigo-700"
+          aria-expanded={open === doc.id} onClick={() => setOpen(open === doc.id ? '' : doc.id)}>
+        <span aria-hidden="true">{open === doc.id ? '−' : '+'}</span>
         <span className="flex-1 font-medium wrap-anywhere">{doc.title}</span>
         <span className="text-sm text-slate-600">{doc.role === 'owner' ? 'Owned by you' : 'Shared · ' + doc.role}</span>
         <time className="hidden text-sm text-slate-600 sm:block">{new Date(doc.updatedAt).toLocaleDateString()}</time>
+        </button>
+        {open === doc.id && <Preview id={doc.id} userId={userId} />}
       </li>)}
     </ul>
   </main>

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -32,4 +33,44 @@ test('only the selected owner sees a new document and cannot assign it to anothe
   assert.equal(list[0].title, 'Plan')
   assert.equal(list[0].role, 'owner')
   assert.deepEqual(await (await docs(maya._id)).json(), [])
+
+  await t.test('import preserves plain text and rejects invalid uploads without creating documents', async () => {
+    const upload = (body: string | Uint8Array<ArrayBuffer>, filename = 'Notes.TXT') =>
+      fetch(base + '/documents?filename=' + filename, {
+        method: 'POST', headers: { 'X-User-Id': alex._id, 'Content-Type': 'application/octet-stream' }, body
+      })
+    assert.equal((await upload('bad zip', 'fake.docx')).status, 400)
+    assert.equal((await upload('x'.repeat(2097153), 'large.docx')).status, 413)
+    assert.equal((await upload('x', 'notes.pdf')).status, 400)
+    assert.equal((await upload('  ')).status, 400)
+    assert.equal((await upload(new Uint8Array([255]))).status, 400)
+    assert.equal((await upload('x'.repeat(102401))).status, 413)
+    const imported = await upload('Café\r\n\r\n<b>literal</b>')
+    assert.equal(imported.status, 201)
+    const { id, title } = await imported.json()
+    assert.equal(title, 'Notes')
+    const open = (user: string) => fetch(base + '/documents/' + id, { headers: { 'X-User-Id': user } })
+    assert.equal((await open(maya._id)).status, 404)
+    const doc = await (await open(alex._id)).json()
+    assert.deepEqual(doc.content.content, [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Café' }] },
+      { type: 'paragraph' },
+      { type: 'paragraph', content: [{ type: 'text', text: '<b>literal</b>' }] }
+    ])
+    assert.equal((await (await docs(alex._id)).json()).length, 2)
+    const word = new Uint8Array(await readFile(new URL('./fixtures/notes.docx', import.meta.url)))
+    for (const [name, body, expected] of [
+      ['notes.docx', word, 'Project notes\nCafé & tea'],
+      ['notes.md', '# Title', '# Title'],
+      ['notes.markdown', '**bold**', '**bold**'],
+      ['notes.csv', 'a,b', 'a,b']
+    ] as const) {
+      const response = await upload(body, name)
+      assert.equal(response.status, 201, name)
+      const summary = await response.json()
+      assert.equal(summary.title, 'notes')
+      const saved = await (await fetch(base + '/documents/' + summary.id, { headers: { 'X-User-Id': alex._id } })).json()
+      assert.deepEqual(saved.content.content.map((p: { content: { text: string }[] }) => p.content[0].text), expected.split('\n'))
+    }
+  })
 })

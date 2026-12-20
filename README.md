@@ -31,4 +31,15 @@ Open http://127.0.0.1:3000. The server seeds three users on startup. For a dedic
 3. server/models.ts defines the document defaults. MongoDB stores the owner, blank editor tree, version and collaborators together.
 4. GET /api/v1/documents filters by owner or collaborator and omits the editor tree.
 
-Next implement opening one document with the same visibility filter, then editing and version-checked saves. Sharing controls and text import are pending.
+## Import a document
+
+Select **Import file**. The filename without its extension becomes the title (maximum 150 characters). The preview opens automatically. After refreshing, click the title to reopen it.
+
+| Format | Limit | Imported content |
+| --- | --- | --- |
+| UTF-8 .txt, .md, .markdown, .csv | 100 KB | Literal text including Markdown syntax and CSV delimiters |
+| .docx | 2 MB file, 2 MB body XML, 100 KB extracted text | Main body text, tabs and paragraph breaks. Images, styles, headers and layout are omitted. |
+
+Try [notes.docx](server/fixtures/notes.docx). Empty, encrypted or unreadable files are rejected. The browser sends the file as raw bytes to `POST /api/v1/documents?filename=notes.docx`. Express converts each line into a TipTap paragraph. Only the converted document is stored. The preview uses `GET /api/v1/documents/:id` with the same visibility filter as the list.
+
+Previews are read-only. Editing, version-checked saves and sharing controls are pending.
