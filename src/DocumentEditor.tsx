@@ -27,6 +27,33 @@ function Toolbar({ editor, comment }: { editor: Editor, comment: () => void }) {
   </div>
 }
 
+function BlockBar({ editor }: { editor: Editor }) {
+  const actions = [
+    ['Bulleted list', 'format_list_bulleted', 'bulletList', () => editor.chain().focus().toggleBulletList().run()],
+    ['Numbered list', 'format_list_numbered', 'orderedList', () => editor.chain().focus().toggleOrderedList().run()],
+    ['Checklist', 'checklist', 'taskList', () => editor.chain().focus().toggleTaskList().run()],
+    ['Callout', 'info', 'blockquote', () => editor.chain().focus().toggleBlockquote().run()],
+    ['Insert table', 'table_chart', '', () => editor.chain().focus().insertTable({ rows: 3, cols: 3 }).run()],
+    ['Undo', 'undo', '', () => editor.chain().focus().undo().run()],
+    ['Redo', 'redo', '', () => editor.chain().focus().redo().run()]
+  ] as const
+  return <div className="block-bar" role="toolbar" aria-label="Document blocks and history">
+    <select aria-label="Paragraph style" value={editor.getAttributes('heading').level ?? 0}
+      onChange={e => {
+        const level = Number(e.target.value) as 0 | 1 | 2 | 3
+        if (level) editor.chain().focus().setHeading({ level }).run()
+        else editor.chain().focus().setParagraph().run()
+      }}>
+      <option value="0">Normal text</option>
+      <option value="1">Heading 1</option>
+      <option value="2">Heading 2</option>
+      <option value="3">Heading 3</option>
+    </select>
+    {actions.map(([label, icon, name, run]) => <button key={label} aria-label={label} title={label} onMouseDown={e => e.preventDefault()}
+      aria-pressed={name ? editor.isActive(name) : undefined} onClick={run}><Icon name={icon} size={17}/></button>)}
+  </div>
+}
+
 type Props = { id:string, userId:string, users:Person[], guard: React.RefObject<() => boolean>, toggle:()=>void, browse:(name:string)=>void, trash:()=>void, rename:(title:string)=>void }
 
 export default function DocumentEditor({ id,userId,users,guard,toggle,browse,trash,rename }: Props) {
@@ -149,18 +176,6 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
     return () => { guard.current = () => true }
   }, [dirty, saving, guard])
 
-  const format = [
-    ['Heading 1', () => editor?.chain().focus().toggleHeading({level:1}).run()],
-    ['Heading 2', () => editor?.chain().focus().toggleHeading({level:2}).run()],
-    ['Heading 3', () => editor?.chain().focus().toggleHeading({level:3}).run()],
-    ['Bulleted list', () => editor?.chain().focus().toggleBulletList().run()],
-    ['Numbered list', () => editor?.chain().focus().toggleOrderedList().run()],
-    ['Checklist', () => editor?.chain().focus().toggleTaskList().run()],
-    ['Callout', () => editor?.chain().focus().toggleBlockquote().run()],
-    ['Insert table', () => editor?.chain().focus().insertTable({rows:3,cols:3}).run()],
-    ['Undo', () => editor?.chain().focus().undo().run()],
-    ['Redo', () => editor?.chain().focus().redo().run()]
-  ] as const
   const status = readOnly ? 'View only' : saving ? 'Saving…' : error ? 'Retry' : dirty ? 'Save' : 'Saved'
   return <>
     <header>
@@ -180,11 +195,10 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
       </div>
       {menu && <><button className="dismiss" aria-label="Close menu" onClick={() => setMenu(false)}/>
         <div className="popup" onClick={() => setMenu(false)}>
-          <button onClick={download} disabled={exporting || !version}>Export .docx</button>
           <button onClick={() => browse('Import file')}>Import file</button>
-          {!readOnly && format.map(([name,action]) => <button key={name} onClick={action}>{name}</button>)}
-          <button onClick={trash}>Move to local trash</button>
+          <button onClick={download} disabled={exporting || !version}>Export .docx</button>
           <button onClick={() => browse('Workspace')}>Account</button>
+          <button onClick={trash}>Move to local trash</button>
         </div></>}
     </header>
     <div className="body">
@@ -215,6 +229,7 @@ export default function DocumentEditor({ id,userId,users,guard,toggle,browse,tra
             <input aria-label="Document title" maxLength={150} value={title} readOnly={readOnly} onChange={e => {setTitle(e.target.value);changed()}}/>
           </h1>
           {!title.trim() && <p role="alert">Enter a title to save.</p>}
+          {!readOnly && <BlockBar editor={editor}/>}
           <div className="writing">
             {!readOnly && !editor.state.selection.empty && <Toolbar editor={editor} comment={comment}/>}
             <EditorContent editor={editor}/>

@@ -174,6 +174,12 @@ test('only the selected owner sees a new document and cannot assign it to anothe
     assert.equal((await (await send({ thread, text:'Yes' })).json())[0].replies[0].text, 'Yes')
     assert.equal((await (await send({ thread, resolved:true })).json())[0].resolved, true)
   })
+  await t.test('only the owner can delete a document', async () => {
+    const created = await (await docs(alex._id, { title: 'Disposable' })).json()
+    assert.equal((await fetch(base + '/documents/' + created.id, { method: 'DELETE', headers: { Authorization: bearer(maya._id) } })).status, 403)
+    assert.equal((await fetch(base + '/documents/' + created.id, { method: 'DELETE', headers: { Authorization: bearer(alex._id) } })).status, 200)
+    assert.equal((await fetch(base + '/documents/' + created.id, { headers: { Authorization: bearer(alex._id) } })).status, 404)
+  })
   assert.equal((await fetch(base + '/logout', { method: 'POST', headers: { Authorization: bearer(alex._id) } })).status, 200)
   assert.equal((await docs(alex._id)).status, 401)
   await t.test('signup creates a new account, rejects duplicates, and supports login', async () => {

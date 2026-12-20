@@ -27,6 +27,14 @@ kbd {font-size:12px}
 .tree small { padding:6px 8px; font-weight:500; font-size:12px }
 .nested { padding-left:16px }
 .tree [aria-current] {background:#e8e7e3; color:var(--ink)}
+.doc-row {display:flex; align-items:center; gap:2px}
+.doc-open {flex:1; min-width:0}
+.doc-del {flex:none; padding:4px!important; color:var(--sub); opacity:.75}
+.doc-del:hover {color:#a82a21!important; opacity:1}
+.block-bar {display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:6px 8px; margin-bottom:12px; border:1px solid var(--line); border-radius:8px; background:var(--soft)}
+.block-bar select {background:white; border:1px solid var(--line); border-radius:4px; padding:3px 8px; font-size:13px; color:var(--ink)}
+.block-bar button {width:28px; height:28px}
+.block-bar [aria-pressed=true] {background:#ebf1ff; color:#004884}
 .tree button[aria-expanded] {gap:4px!important}
 footer { padding:12px; display:flex; justify-content:space-between; font-weight:500 }
 footer button:first-child { flex:1 }
@@ -112,11 +120,4 @@ h1 input:focus {background:var(--soft)}
 @media(max-width:1079px){.comments{position:fixed;right:0;top:48px;bottom:0;z-index:8;box-shadow:-6px 6px 20px #37352f12}.avatars{display:none}.canvas{padding:36px 24px}.tools{top:-32px}}
 @media(max-width:900px){.sidebar{position:fixed;inset:0 auto 0 0;z-index:12}.scrim{display:block!important;position:fixed;inset:0;background:#37352f33;z-index:11}}
 @media(max-width:680px){header{padding:0 8px;gap:4px}.actions{gap:5px}header nav>*:not(strong),.save span:last-child{display:none}.canvas{padding:24px 16px}.tools{top:-20px}h1{font-size:24px}.page-actions{gap:6px}.tiptap table{font-size:12px}.tiptap td,.tiptap th{padding:6px}.page-actions button{font-size:11px}.comments{width:min(300px,100vw)}}
-.sample-selection {background:#d4e3ff;border-radius:4px;padding:2px 4px}
-.roadmap:has(.sample-selection) .tiptap>p:nth-child(2)::after {
-  content:'Alex';display:inline-block;vertical-align:top;transform:translateY(-15px);color:white;
-  font-size:12px;line-height:16px;padding:0 6px;margin-left:2px;height:35px;margin-bottom:-15px;
-  background:linear-gradient(#0f766e,#0f766e) top/100% 16px no-repeat,linear-gradient(#0f766e,#0f766e) left/2px 100% no-repeat;
-  border-radius:4px 4px 0 0
-}
 .workspace .actions>button[class*="bg-"]:hover {background:#37352f;opacity:.9}

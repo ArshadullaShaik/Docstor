@@ -77,16 +77,32 @@ export function Workspace({ current, users, logout }: Props) {
     setHidden(next)
     if (id === active) setActive('')
   }
+  async function remove(doc: Summary) {
+    if (doc.id === active && !guard.current()) return
+    if (doc.role !== 'owner') return trash(doc.id)
+    setError('')
+    try {
+      await request('documents/' + doc.id, { method: 'DELETE' })
+      setDocs(prev => prev.filter(item => item.id !== doc.id))
+      if (doc.id === active) setActive('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Cannot delete document.')
+    }
+  }
   const available = docs.filter(d => !hidden.includes(d.id))
   const results = (filter === 'Trash' ? docs.filter(d => hidden.includes(d.id)) : available)
     .filter(d => filter !== 'Shared with me' || d.role !== 'owner')
     .filter(d => filter !== 'Favorites' || localStorage.getItem(current._id + ':star:' + d.id))
     .filter(d => d.title.toLowerCase().includes(query.toLowerCase()))
   function page(d: Summary) {
-    return <button key={d.id} aria-current={active === d.id ? 'page' : undefined} onClick={() => open(d.id)}>
-      <Icon name="description" size={16}/><span className="truncate">{d.title}</span>
-      {d.role !== 'owner' && <Icon name="group" size={14}/>}
-    </button>
+    return <div key={d.id} className="doc-row">
+      <button className="doc-open" aria-current={active === d.id ? 'page' : undefined} onClick={() => open(d.id)}>
+        <Icon name="description" size={16}/><span className="truncate">{d.title}</span>
+        {d.role !== 'owner' && <Icon name="group" size={14}/>}
+      </button>
+      <button className="doc-del" aria-label={'Delete ' + d.title} title={d.role === 'owner' ? 'Delete' : 'Remove'}
+        onClick={() => void remove(d)}><Icon name="delete" size={15}/></button>
+    </div>
   }
   const toggle = () => setSidebar(v => !v)
   return <div className="workspace">

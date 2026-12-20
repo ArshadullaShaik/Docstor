@@ -163,6 +163,12 @@ api.patch('/documents/:id', async (req, res) => {
   res.status(409).json({ error: 'Newer edits exist. Copy your draft before reopening.' })
 })
 
+api.delete('/documents/:id', async (req, res) => {
+  const result = await Document.deleteOne({ _id: req.params.id, ownerId: res.locals.userId })
+  if (!result.deletedCount) return res.status(403).json({ error: 'Only the owner can delete this document.' })
+  res.json({ ok: true })
+})
+
 const readUpload = express.raw({ type: ['text/plain', 'application/octet-stream'], limit: '2mb' })
 
 api.post('/documents', readUpload, async (req, res) => {
